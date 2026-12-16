@@ -166,6 +166,7 @@ SVG 空间角 0° = 正右、顺时针增加；方位角 bearing 0° = 正北、
 - **⚠️ change 双发**：药选择器用 `@change` 触发 `selectHerb`；`page.fill` + 手动 dispatch change 后，真实点击还会让浏览器失焦补发一次原生 change —— `selectHerb` 对同一 slug 必须幂等短路（已修，勿回退），否则刚点选的盘面状态会被服务器值冲掉。
 - **HerbNote / HerbGallery 已受控**：文本 `v-model`、图组 props 进 props；`HerbGallery` 加 `editable`（上传 / 删除只 emit，由 View 落库）。药材图归各药所有：未选药时不展示图组，选中某药才显示该药在数据库里的图片（黄芪 5 张已入库挂黄耆名下）。
 - **独立部署的 base**：构建时 `BENCAO_BASE=/ npm run build`（默认仍 `/O/` 给 GitHub Pages），产物 rsync 到 `jdy24:/opt/bencao/web/`，API 同域托管。
+- **编辑器健壮性（QA 修复）**：换药清自动保存定时器；`selectGen` 丢弃过期选药响应；保存中修改记脏并在结束后补存；401 的图注/上传/删图挂起，输对口令后按序重放再全量 PUT；删/传图后图片 URL 加 `?v=` 破缓存；选药后自动收起侧栏；错误走可见 `.notice` / `.passcode-error`（不再只 sr-only）；图注允许清空（空时回退文件名）。自检 `src/views/__tests__/QiWeiShiEditorRegression.spec.ts` 与 `e2e/bencao-editor.spec.ts`。
 
 - **气盘**：四气按四时四方落位（春温左、夏热上、秋凉右、冬寒下），盘心「平」可点选；**五格均可多选**（「平」可与四气同时选中，已选标签一并列出），再点取消；选中项按盘面位序（寒凉平温热）返回。筛选按并集；五格全选 = 不筛选（与全不选等效）。
 - **味盘**：五味与五行盘同角度（酸木 198°、苦火 270°、甘土 342°、辛金 54°、咸水 126°），多选、不设上限；**同一盘内全选 = 不筛选**（与全不选等效）。

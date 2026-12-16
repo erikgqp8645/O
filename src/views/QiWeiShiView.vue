@@ -22,6 +22,7 @@ import QiDial from '@/components/bencao/QiDial.vue'
 import ShiDial from '@/components/bencao/ShiDial.vue'
 import WeiDial from '@/components/bencao/WeiDial.vue'
 import { useMediaQuery } from '@/composables/useMediaQuery'
+import { useSidebarExpanded } from '@/composables/useSidebarLayout'
 import { HERB_VIEWS } from '@/data/bencao'
 import type { HerbImageGroup } from '@/data/bencao/images'
 import {
@@ -86,8 +87,18 @@ const entries = ref<TimeEntry[]>([])
 const focusId = ref<number | null>(null)
 let nextId = 1
 
-/** 读屏播报 */
+/**
+ * 状态播报：屏幕阅读器 + 顶部可见状态条。
+ * 口令错、搜不到药、上传 / 图注 / 删除失败都必须让用户在画面上看得见，
+ * 不能只写进 sr-only（qa 报告问题 6）。
+ */
 const status = ref('')
+const statusKind = ref<'info' | 'error'>('info')
+
+function say(msg: string, kind: 'info' | 'error' = 'info') {
+  status.value = msg
+  statusKind.value = kind
+}
 
 const focusIndex = computed(() => entries.value.findIndex((e) => e.id === focusId.value))
 /** 环年 = 焦点时间的环年；没有焦点时取今日的环年 */
@@ -102,7 +113,7 @@ function addEntry(entry: TimeEntry | null, msg: string) {
   if (!entry) return
   entries.value = [...entries.value, entry]
   focusId.value = entry.id
-  status.value = msg
+  say(msg)
 }
 
 function removeEntry(id: number) {
@@ -116,7 +127,7 @@ function onToggleTerm(termIndex: number) {
     (r, i) => entries.value[i]!.kind === 'term' && r.termIndex === termIndex,
   )
   if (hit >= 0) {
-    status.value = `已取消 ${readings.value[hit]!.termName}`
+    say(`已取消 ${readings.value[hit]!.termName}`)
     removeEntry(entries.value[hit]!.id)
     return
   }
@@ -129,7 +140,7 @@ function onToggleMonth(monthIndex: number) {
     (r, i) => entries.value[i]!.kind === 'month' && r.monthIndex === monthIndex,
   )
   if (hit >= 0) {
-    status.value = `已取消 ${readings.value[hit]!.monthName}`
+    say(`已取消 ${readings.value[hit]!.monthName}`)
     removeEntry(entries.value[hit]!.id)
     return
   }
@@ -144,7 +155,7 @@ function pick(index: number) {
 function clearTimes() {
   entries.value = []
   focusId.value = null
-  status.value = '已清空所选时间'
+  say('已清空所选时间')
 }
 
 /* ─── 添加时间 ────────────────────────────────────────────────── */
@@ -163,7 +174,7 @@ function onAdd() {
   const d = Number(m[3])
   const probe = new Date(y, mo - 1, d)
   if (probe.getFullYear() !== y || probe.getMonth() !== mo - 1 || probe.getDate() !== d) {
-    status.value = '日期无效'
+    say('日期无效', 'error')
     return
   }
   const [hh, mm] = (timeStr.value || '00:00').split(':').map(Number)
@@ -185,9 +196,9 @@ function onAdd() {
     if (tag && dup.tag !== tag) {
       dup.tag = tag
       tagStr.value = ''
-      status.value = `已为该时刻设置标签「${tag}」`
+      say(`已为该时刻设置标签「${tag}」`)
     } else {
-      status.value = '该时刻已在列表中'
+      say('该时刻已在列表中')
     }
     return
   }
@@ -218,8 +229,16 @@ const saving = ref(false)
 const savedAt = ref('')
 const askPasscode = ref(false)
 const passcodeInput = ref('')
+/** 口令框旁的可见错误（输错口令时不能只写给读屏，qa 报告问题 6） */
+const passcodeError = ref('')
 /** 侧栏顶部插槽（#sidebar-top-slot）是否就位：单测单独挂 View 时不存在，跳过 Teleport */
 const sidebarSlotReady = ref(false)
+
+/** 选药后自动收起侧栏：桌面端侧栏是浮层，展开时会压住气/味盘与图组（qa 报告问题 8） */
+const { expanded: sidebarExpanded, collapse: collapseSidebar } = useSidebarExpanded()
+function collapseSidebarOnPick() {
+  if (sidebarExpanded.value) collapseSidebar()
+}
 
 onMounted(() => {
   sidebarSlotReady.value = !!document.getElementById('sidebar-top-slot')
@@ -228,7 +247,7 @@ onMounted(() => {
       catalog.value = d.herbs
     })
     .catch((e) => {
-      status.value = `药目列表加载失败（${e instanceof Error ? e.message : e}），可继续选盘，保存不可用`
+      say(`药目列表加载失败（${e instanceof Error ? e.message : e}），可继续选盘，保存不可用`, 'error')
     })
 })
 
@@ -239,20 +258,36 @@ function onPickHerb() {
   if (!q) return
   const hit = catalog.value.find((h) => h.slug === q || h.name === q)
   if (!hit) {
-    status.value = `药目里没有「${q}」`
+    // 顶栏搜索不到药：必须有看得见的提示（qa 报告问题 6）
+    say(`药目里没有「${q}」`, 'error')
     return
   }
   void selectHerb(hit.slug)
 }
 
+/**
+ * 选药请求序号：只认最后一次选择。
+ * 快速连选两味时旧响应后到会覆盖新选择（qa 报告问题 2），
+ * 过期响应（序号对不上）直接丢弃，不写状态、不写图组。
+ */
+let selectGen = 0
+/** 服务器回填本草内容时置位：回填不算「用户改了」，不排自动保存 */
+let hydratingNote = false
+
 async function selectHerb(next: string) {
   // 同一味药不重载：change 事件可能双发（手动 dispatch + 失焦时浏览器补发原生 change），
   // 重跑会把两次触发之间刚点选的盘面状态用服务器值冲掉
   if (next === slug.value && detailName.value) return
+  // 换药：作废上一次未完成的选药响应，并清掉待触发的自动保存定时器，
+  // 否则定时器会在 slug 已经变成新药时拿旧表单去 PUT（qa 报告问题 1）
+  const gen = ++selectGen
+  clearSaveTimer()
   slug.value = next
   slugQuery.value = next
   try {
     const d = await getHerb(next)
+    if (gen !== selectGen) return // 过期响应：期间又选了别的药，直接丢弃
+    hydratingNote = true
     detailName.value = d.record.name
     qi.value = d.record.qi as QiKey[]
     wei.value = d.record.wei as WeiKey[]
@@ -275,11 +310,16 @@ async function selectHerb(next: string) {
     nextId = entries.value.length + 1
     focusId.value = entries.value.at(-1)?.id ?? null
     images.value = d.images
-    status.value = `已加载 ${d.record.name}（${entries.value.length} 个时间 · ${d.images.length} 张图）`
+    hydratingNote = false
+    dirty.value = false
+    say(`已加载 ${d.record.name}（${entries.value.length} 个时间 · ${d.images.length} 张图）`)
+    collapseSidebarOnPick()
   } catch (e) {
+    hydratingNote = false
+    if (gen !== selectGen) return // 已被更新的选择取代（含换药时的中断）
     slug.value = ''
     slugQuery.value = ''
-    status.value = `加载 ${next} 失败：${e instanceof Error ? e.message : e}`
+    say(`加载 ${next} 失败：${e instanceof Error ? e.message : e}`, 'error')
   }
 }
 
@@ -310,45 +350,115 @@ function buildPayload() {
   }
 }
 
+/**
+ * 本草内容是否还有没落库的修改。
+ * 保存进行中继续输入会被记脏，当前保存一结束就按最新内容补存（qa 报告问题 3）。
+ */
+const dirty = ref(false)
+
+/** 401 时挂起的写操作：只做全量 PUT 补不上图注 / 上传 / 删除，输对口令后按序重放（问题 5） */
+type PendingWrite =
+  | { kind: 'caption'; slug: string; idx: number; caption: string }
+  | { kind: 'upload'; slug: string; files: File[] }
+  | { kind: 'delete'; slug: string; idx: number }
+const pendingWrites = ref<PendingWrite[]>([])
+
 async function save() {
   if (!slug.value || saving.value) return
   if (!getPasscode()) {
     askPasscode.value = true
-    status.value = '请先输入编辑口令'
+    passcodeError.value = '请输入编辑口令'
+    say('请先输入编辑口令', 'error')
     return
   }
+  const target = slug.value
+  const payload = buildPayload()
+  const snapshot = JSON.stringify(payload)
   saving.value = true
+  dirty.value = false
   try {
-    const r = await putHerb(slug.value, buildPayload())
+    const r = await putHerb(target, payload)
     savedAt.value = new Date(r.savedAt).toLocaleTimeString('zh-CN', { hour12: false })
-    status.value = `已保存 ${slug.value} 到数据库`
+    passcodeError.value = ''
+    say(`已保存 ${target} 到数据库`)
   } catch (e) {
     if (e instanceof ApiError && e.status === 401) {
       askPasscode.value = true
-      status.value = '口令不正确，请重输'
+      passcodeError.value = e.message || '口令不正确，请重输'
+      say('口令不正确，请重输', 'error')
     } else {
-      status.value = `保存失败：${e instanceof Error ? e.message : e}`
+      say(`保存失败：${e instanceof Error ? e.message : e}`, 'error')
     }
   } finally {
     saving.value = false
+    // 保存期间又改过内容：不能假报已保存，按最新内容立刻补存一次
+    const changed = slug.value === target && JSON.stringify(buildPayload()) !== snapshot
+    dirty.value = changed
+    if (changed && !askPasscode.value && getPasscode()) {
+      clearSaveTimer()
+      void save()
+    }
   }
 }
 
-function confirmPasscode() {
-  if (!passcodeInput.value.trim()) return
-  setPasscode(passcodeInput.value.trim())
+async function confirmPasscode() {
+  const code = passcodeInput.value.trim()
+  if (!code) {
+    passcodeError.value = '请输入口令'
+    return
+  }
+  setPasscode(code)
   passcodeInput.value = ''
+  passcodeError.value = ''
   askPasscode.value = false
+  // 先按序重放 401 时挂起的写操作（图注 PATCH / 上传 POST / 删除 DELETE），
+  // 再做全量保存 —— 只 PUT 不会把刚才那步补上（qa 报告问题 5）
+  const queued = pendingWrites.value
+  pendingWrites.value = []
+  for (const op of queued) {
+    try {
+      await runWrite(op)
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 401) {
+        pendingWrites.value = [...pendingWrites.value, op] // 口令还是不对：挂起状态不丢
+        passcodeError.value = e.message || '口令不正确，请重输'
+      } else {
+        say(`重试失败：${e instanceof Error ? e.message : e}`, 'error')
+      }
+    }
+  }
   void save()
 }
 
 /** 本草内容防抖自动保存（3s 静止后落库） */
 let saveTimer: ReturnType<typeof setTimeout> | null = null
-watch(noteText, () => {
-  if (!slug.value || !getPasscode() || saving.value) return
-  if (saveTimer) clearTimeout(saveTimer)
-  saveTimer = setTimeout(() => void save(), 3000)
-})
+
+function clearSaveTimer() {
+  if (saveTimer) {
+    clearTimeout(saveTimer)
+    saveTimer = null
+  }
+}
+
+// flush: 'sync' —— 换药回填 noteText 时立即走这里，用 hydratingNote 挡掉「服务器回填当成用户修改」
+watch(
+  noteText,
+  () => {
+    if (hydratingNote) return
+    if (!slug.value) return
+    dirty.value = true
+    if (!getPasscode()) return // 没口令：不排保存，等口令确认时统一补存
+    if (saving.value) return // 保存中：记脏即可，save() 结束时会按最新内容补存
+    clearSaveTimer()
+    const at = slug.value // 定时回调绑定发起时的 slug，换药后不拿旧表单去 PUT（问题 1）
+    saveTimer = setTimeout(() => {
+      saveTimer = null
+      if (slug.value !== at) return
+      void save()
+    }, 3000)
+  },
+  { flush: 'sync' },
+)
 
 /* ── 色 / 形 / 质：chip 切换 ──────────────────────────────────── */
 
@@ -362,59 +472,115 @@ function toggleIn(list: { value: string[] }, key: string) {
 
 /* ── 图片：上传 / 删除（只对已选药开放） ─────────────────────── */
 
+/** 服务器把后面的图前移补位，本地同步重排 */
+function reflowImages(list: readonly ImageMeta[], removed: number): ImageMeta[] {
+  return list
+    .filter((im) => im.idx !== removed)
+    .map((im) => (im.idx > removed ? { ...im, idx: im.idx - 1 } : im))
+}
+
+/**
+ * 写操作统一收尾：401 挂起等口令重放，其余错误直接可见报错（问题 5 / 6）。
+ */
+function reportWriteError(e: unknown, op: PendingWrite, label: string): void {
+  if (e instanceof ApiError && e.status === 401) {
+    pendingWrites.value = [...pendingWrites.value, op]
+    askPasscode.value = true
+    passcodeError.value = e.message || '需要编辑口令'
+    say(`${label}：需要编辑口令，输入口令后会自动重试`, 'error')
+    return
+  }
+  say(`${label}：${e instanceof Error ? e.message : e}`, 'error')
+}
+
+/** 重放一条挂起的写操作（口令确认后按序执行） */
+async function runWrite(op: PendingWrite): Promise<void> {
+  if (op.kind === 'caption') {
+    await patchCaption(op.slug, op.idx, op.caption)
+    if (slug.value === op.slug) {
+      images.value = images.value.map((im) => (im.idx === op.idx ? { ...im, caption: op.caption } : im))
+    }
+    say(op.caption ? '图注已更新' : '图注已清空')
+    return
+  }
+  if (op.kind === 'upload') {
+    const r = await uploadImages(op.slug, op.files)
+    imgVersion.value++
+    if (slug.value === op.slug) images.value = r.images
+    say(`已上传 ${op.files.length} 张图`)
+    return
+  }
+  await deleteImage(op.slug, op.idx)
+  imgVersion.value++
+  if (slug.value === op.slug) images.value = reflowImages(images.value, op.idx)
+  say('已删除该图')
+}
+
 async function onUploadImages(files: File[]) {
-  if (!slug.value) {
-    status.value = '先在顶栏选择一味药，再上传图片'
+  const target = slug.value
+  if (!target) {
+    say('先在顶栏选择一味药，再上传图片', 'error')
     return
   }
   try {
-    const r = await uploadImages(slug.value, files)
-    images.value = r.images
-    status.value = `已上传 ${files.length} 张图`
-  } catch (e) {
-    if (e instanceof ApiError && e.status === 401) {
-      askPasscode.value = true
-      status.value = '请先输入编辑口令'
-    } else {
-      status.value = `上传失败：${e instanceof Error ? e.message : e}`
+    const r = await uploadImages(target, files)
+    imgVersion.value++
+    if (slug.value !== target) {
+      say(`已上传 ${files.length} 张图到 ${target}`)
+      return
     }
+    images.value = r.images
+    say(`已上传 ${files.length} 张图`)
+  } catch (e) {
+    reportWriteError(e, { kind: 'upload', slug: target, files }, '上传失败')
   }
 }
 
 async function onRemoveImage(_gi: number, ii: number) {
-  if (!slug.value) return
+  const target = slug.value
+  if (!target) return
   try {
-    await deleteImage(slug.value, ii)
-    // 服务器把后面的图前移补位，本地同步重排
-    images.value = images.value
-      .filter((im) => im.idx !== ii)
-      .map((im) => (im.idx > ii ? { ...im, idx: im.idx - 1 } : im))
-    status.value = '已删除该图'
-  } catch (e) {
-    if (e instanceof ApiError && e.status === 401) {
-      askPasscode.value = true
-      status.value = '请先输入编辑口令'
-    } else {
-      status.value = `删除失败：${e instanceof Error ? e.message : e}`
+    await deleteImage(target, ii)
+    imgVersion.value++ // 位置编号前移：换版本号打破浏览器缓存，缩略图才会换成补位后的新图（问题 4）
+    if (slug.value !== target) {
+      say(`已删除 ${target} 的第 ${ii + 1} 张图`)
+      return
     }
+    images.value = reflowImages(images.value, ii)
+    say('已删除该图')
+  } catch (e) {
+    reportWriteError(e, { kind: 'delete', slug: target, idx: ii }, '删除失败')
   }
 }
 
-/** 改图注：PATCH 落库，成功后本地同步 */
+/** 改图注：PATCH 落库（允许清空 → 空值也发），成功后本地同步 */
 async function onCaption(_gi: number, ii: number, caption: string) {
-  if (!slug.value) return
+  const target = slug.value
+  if (!target) return
   try {
-    await patchCaption(slug.value, ii, caption)
-    images.value = images.value.map((im) => (im.idx === ii ? { ...im, caption } : im))
-    status.value = '图注已更新'
-  } catch (e) {
-    if (e instanceof ApiError && e.status === 401) {
-      askPasscode.value = true
-      status.value = '请先输入编辑口令'
-    } else {
-      status.value = `图注保存失败：${e instanceof Error ? e.message : e}`
+    await patchCaption(target, ii, caption)
+    if (slug.value !== target) {
+      say(`已更新 ${target} 的图注`)
+      return
     }
+    images.value = images.value.map((im) => (im.idx === ii ? { ...im, caption } : im))
+    say(caption ? '图注已更新' : '图注已清空')
+  } catch (e) {
+    reportWriteError(e, { kind: 'caption', slug: target, idx: ii, caption }, '图注保存失败')
   }
+}
+
+/* ── 图片地址：缓存版本号 ─────────────────────────────────────── */
+
+/**
+ * 图片按位置编号 /images/idx 取，服务端带 Cache-Control: public, max-age=300；
+ * 删图后编号前移，同一个 URL 会命中旧图缓存（缩略图仍是被删的那张，问题 4）。
+ * 客户端在删除 / 上传后给 URL 追加 ?v=N 打破缓存 —— 不动服务端。
+ */
+const imgVersion = ref(0)
+function imgSrc(idx: number): string {
+  const base = imageSrcOf(slug.value, idx)
+  return imgVersion.value ? `${base}?v=${imgVersion.value}` : base
 }
 
 /** 图组：只在选中某味药后展示该药的服务器图片（可编辑）；未选药不展示 */
@@ -425,12 +591,26 @@ const galleryGroups = computed<readonly HerbImageGroup[]>(() => {
       slug: slug.value,
       name: detailName.value || slug.value,
       images: images.value.map((im) => ({
-        src: imageSrcOf(slug.value, im.idx),
-        caption: im.caption || im.filename,
+        src: imgSrc(im.idx),
+        // 图注原样传（可能为空）：空图注由图组用文件名兜底显示，输入框里也能清空（问题 9）
+        caption: im.caption,
         alt: im.caption || im.filename,
+        fallbackCaption: im.filename,
       })),
     },
   ]
+})
+
+/** 本草内容下方的可见状态：保存中 / 有未保存修改 / 已保存 … */
+const noteHint = computed(() => {
+  if (!slug.value) return '先在顶栏选择一味药，内容将存入数据库'
+  if (saving.value) {
+    // 保存期间又改过：明确告诉用户这次没存上、会补存（不能假报已保存，问题 3）
+    return dirty.value ? '保存中…（本次未包含最新的修改，稍后自动补存）' : '保存中…'
+  }
+  if (dirty.value) return getPasscode() ? '有未保存的修改，稍后自动保存' : '有未保存的修改，输入口令后保存'
+  if (savedAt.value) return `已保存 · ${savedAt.value}`
+  return '输入 3 秒后自动保存'
 })
 
 /* ─── 窄屏 ────────────────────────────────────────────────────── */
@@ -474,9 +654,11 @@ const isPhone = useMediaQuery('(max-width: 520px)')
             type="password"
             placeholder="编辑口令"
             aria-label="编辑口令"
+            @input="passcodeError = ''"
             @keyup.enter="confirmPasscode"
           />
           <button class="save-btn" type="button" @click="confirmPasscode">口令确定</button>
+          <span v-if="passcodeError" class="passcode-error">{{ passcodeError }}</span>
         </template>
         <button
           class="save-btn"
@@ -490,6 +672,17 @@ const isPhone = useMediaQuery('(max-width: 520px)')
         <span v-if="savedAt" class="saved-at">已存 {{ savedAt }}</span>
       </div>
     </header>
+
+    <!--
+      可见状态条：错误与结果都要在画面上看得见（role=status 仍兼读屏播报）。
+      以前只写在 sr-only 里，正常用户看不到口令错 / 搜不到药 / 上传失败（问题 6）。
+    -->
+    <p
+      class="notice"
+      :class="[`notice--${statusKind}`, { 'is-empty': !status }]"
+      role="status"
+      aria-live="polite"
+    >{{ status }}</p>
 
     <main class="main">
       <div class="col-left">
@@ -686,12 +879,10 @@ const isPhone = useMediaQuery('(max-width: 520px)')
           :name="detailName || '未选药'"
           :source-name="slug && detailName !== slug ? slug : undefined"
           v-model="noteText"
-          :hint="savedAt ? `已保存 · ${savedAt}` : slug ? '输入 3 秒后自动保存' : '先在顶栏选择一味药，内容将存入数据库'"
+          :hint="noteHint"
         />
       </div>
     </div>
-
-    <p class="sr-only" role="status" aria-live="polite">{{ status }}</p>
   </div>
 </template>
 
@@ -790,6 +981,37 @@ const isPhone = useMediaQuery('(max-width: 520px)')
   font-size: 12px;
   color: var(--ysg-gold-400, #d7b872);
   white-space: nowrap;
+}
+
+/* 口令框旁的可见错误：输错口令必须当场看得见（问题 6） */
+.passcode-error {
+  font-size: 12px;
+  line-height: 1.4;
+  color: #e5a0a0;
+}
+
+/* ── 顶部可见状态条：错误 / 结果都直接显示（问题 6） ── */
+.notice {
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--ysg-purple-100, #c8b3e0);
+}
+
+.notice:not(.is-empty) {
+  margin: 4px 28px 0;
+  padding: 6px 10px;
+  border: 1px solid rgba(200, 162, 232, 0.3);
+  border-radius: 6px;
+  background: rgba(200, 162, 232, 0.1);
+}
+
+.notice--error:not(.is-empty) {
+  border-color: rgba(229, 160, 160, 0.55);
+  background: rgba(229, 160, 160, 0.12);
+  color: #f0b4b4;
 }
 
 /* ── 色 / 形 / 质 / 地 ── */
@@ -1301,6 +1523,63 @@ const isPhone = useMediaQuery('(max-width: 520px)')
   .picked-row .link {
     margin-left: auto;
     padding-top: 0;
+  }
+
+  .notice:not(.is-empty) {
+    margin-right: 16px;
+    margin-left: 16px;
+  }
+}
+
+/*
+ * ── 手机 / 窄屏（≤768px）顶栏：改三行换行 ──
+ * 旧版单行顶栏（左内边距 118px + 固定 200px 输入框）在 320–430px 下把标题与
+ * 匹配计数挤成竖排、整行溢出到 459px，保存按钮掉到屏幕外（qa 报告问题 7）。
+ * 这里改成：第一行标题 + 匹配计数，第二行药选择器，第三行保存区；
+ * 顶部 44px 让开左上角「← 罗盘一览」浮标（不再靠左内边距硬让）。
+ */
+@media (max-width: 768px) {
+  .topbar {
+    flex-wrap: wrap;
+    gap: 8px 10px;
+    padding: 44px 12px 8px;
+  }
+
+  .topbar h1 {
+    order: 1;
+    flex: 0 0 auto;
+    white-space: nowrap;
+    font-size: 16px;
+  }
+
+  .count {
+    order: 2;
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+
+  .herb-picker {
+    order: 3;
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .herb-picker input {
+    width: 100%;
+    min-width: 0;
+  }
+
+  /* 保存区不被压缩（按钮始终在视口内可点），内容放不下时自己换行 */
+  .save-area {
+    order: 4;
+    flex: 0 1 auto;
+    flex-wrap: wrap;
+  }
+
+  .passcode {
+    flex: 1 1 120px;
+    min-width: 0;
+    max-width: 180px;
   }
 }
 </style>
