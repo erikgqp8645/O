@@ -169,11 +169,23 @@ const mounted: W[] = []
 
 const noteOf = (w: W) => (w.get('.hn-textarea').element as HTMLTextAreaElement).value
 const capInputs = (w: W) => w.findAll('.hg-cap-edit')
+const activeCaptionInput = (w: W) => w.get('.hg-cap-edit')
+const activeMain = (w: W) => w.get('.hg-main')
 const thumbSrc = (w: W, i = 0) => w.findAll('.hg-thumb')[i]!.attributes('data-gallery-src')
 
-/** 改图注：setValue 会同时触发 input + change（VTU 行为），一次提交 */
+/** 先点缩略图把该张设为当前大图（现在只有当前图一个图注输入框） */
+async function activateImage(w: W, i: number) {
+  const th = w.findAll('.hg-thumb')[i]
+  expect(th, `第 ${i} 张缩略图应存在`).toBeTruthy()
+  await th!.trigger('click')
+  await flush()
+}
+
+/** 改图注：切换激活图后输入，一次提交 */
 async function setCaption(w: W, i: number, value: string) {
-  await capInputs(w)[i]!.setValue(value)
+  await activateImage(w, i)
+  expect(capInputs(w), '只保留当前图一个图注输入框').toHaveLength(1)
+  await capInputs(w)[0]!.setValue(value)
   await flush()
 }
 
@@ -357,10 +369,7 @@ describe('回归 5 · 口令挂起的写操作重放', () => {
       makeFetch({ requirePasscode: true, onPatch: (slug, idx, caption) => patches.push({ slug, idx, caption }) }),
     )
     await pick(w, '流水')
-
-    const cap = capInputs(w)[1]!
-    await cap.setValue('新图注X')
-    await flush()
+    await setCaption(w, 1, '新图注X')
 
     expect(patches, '没口令时 PATCH 不该发出').toHaveLength(0)
     expect(noticeOf(w)).toContain('需要编辑口令')
@@ -371,7 +380,7 @@ describe('回归 5 · 口令挂起的写操作重放', () => {
     await flush()
 
     expect(patches).toEqual([{ slug: '流水', idx: 1, caption: '新图注X' }])
-    expect((capInputs(w)[1]!.element as HTMLInputElement).value).toBe('新图注X')
+    expect((activeCaptionInput(w).element as HTMLInputElement).value).toBe('新图注X')
     expect(noticeOf(w)).toContain('已保存')
   })
 
@@ -497,11 +506,13 @@ describe('回归 4 · 删图后的缓存与复用', () => {
     expect(w.findAll('.hg-thumb')[0]!.element).not.toBe(firstEl)
     expect(w.findAll('.hg-thumb img')[0]!.attributes('src')).toContain('?v=1')
 
-    // 放大层也是新图
-    await w.findAll('.hg-thumb')[0]!.trigger('click')
+    // 放大层也是新图（点大图打开；缩略图只切换激活图）
+    const beforeActive = activeMain(w).attributes('data-gallery-active')
+    expect(beforeActive).toBe('/api/herbs/%E6%B5%81%E6%B0%B4/images/0?v=1')
+    await activeMain(w).trigger('click')
     const lightbox = document.body.querySelector<HTMLImageElement>('.hg-lightbox img')
     expect(lightbox?.getAttribute('src')).toContain('?v=1')
-    expect(w.findAll('.hg-cap')[0]!.text()).toContain('blue')
+    expect((activeCaptionInput(w).element as HTMLInputElement).value).toBe('blue')
   })
 })
 
@@ -532,6 +543,44 @@ describe('回归 8 · 选药后收起侧栏', () => {
   })
 })
 
+/* ── 新需求 · 药材图在顶部 ─────────────────────────────────────── */
+
+describe('布局 · 药材图移到底部上方', () => {
+  it('选药后：药材图在顶栏 / 状态条之后、三盘之前；本草内容留在三盘之后的底部', async () => {
+    vi.useFakeTimers()
+    const w = await mountReady(makeFetch())
+    await pick(w, '黄耆')
+
+    const stage = w.get('.stage').element
+    const order = [...stage.children].map((el) => el.className)
+    const galleryAt = order.findIndex((c) => c.includes('gallery-wrap'))
+    const mainAt = order.findIndex((c) => c.includes('main'))
+    const noteAt = order.findIndex((c) => c.includes('note-wrap'))
+    expect(galleryAt).toBeGreaterThan(-1)
+    expect(galleryAt).toBeLessThan(mainAt)
+    expect(noteAt).toBeGreaterThan(mainAt)
+    // 药材图不再跟本草内容并排在同一容器
+    expect(w.find('.bottom-grid').exists()).toBe(false)
+    expect(w.get('.gallery-wrap').find('.herb-gallery').exists()).toBe(true)
+    expect(w.get('.gallery-wrap').find('.herb-note').exists()).toBe(false)
+    expect(w.get('.note-wrap').find('.herb-note').exists()).toBe(true)
+    expect(w.get('.note-wrap').find('.herb-gallery').exists()).toBe(false)
+
+    // 大图默认激活第一张：缩略图两张，大图是第一张（a.png）
+    expect(w.findAll('.hg-thumb')).toHaveLength(2)
+    expect(activeMain(w).attributes('data-gallery-active')).toContain('/images/0')
+    expect(w.get('.hg-counter').text()).toBe('1 / 2')
+  })
+
+  it('未选药：不渲染药材图容器（本草内容仍在底部）', async () => {
+    vi.useFakeTimers()
+    const w = await mountReady(makeFetch())
+    expect(w.find('.gallery-wrap').exists()).toBe(false)
+    expect(w.find('.herb-gallery').exists()).toBe(false)
+    expect(w.find('.note-wrap .herb-note').exists()).toBe(true)
+  })
+})
+
 /* ── 9 · 图注无法清空 ─────────────────────────────────────────── */
 
 describe('回归 9 · 图注清空', () => {
@@ -549,9 +598,12 @@ describe('回归 9 · 图注清空', () => {
 
     expect(patches).toEqual([{ idx: 0, caption: '' }])
     expect((capInputs(w)[0]!.element as HTMLInputElement).value, '清空后不能被回填旧值').toBe('')
-    expect(w.findAll('.hg-cap')[0]!.text()).toContain('red.png')
+    // 空图注：输入框 placeholder 与 aria-label 用文件名兜底
+    expect(capInputs(w)[0]!.attributes('placeholder')).toBe('red.png')
+    expect(activeMain(w).attributes('aria-label')).toContain('red.png')
 
-    await w.findAll('.hg-thumb')[0]!.trigger('click')
+    // 点大图打开放大层，图注同样用文件名兜底
+    await activeMain(w).trigger('click')
     const lb = document.body.querySelector('.hg-lightbox figcaption')
     expect(lb?.textContent).toContain('red.png')
   })
@@ -564,6 +616,6 @@ describe('回归 9 · 图注清空', () => {
     await pick(w, '流水')
     await setCaption(w, 1, '蓝色标本')
     expect(patches).toEqual([{ idx: 1, caption: '蓝色标本' }])
-    expect((capInputs(w)[1]!.element as HTMLInputElement).value).toBe('蓝色标本')
+    expect((capInputs(w)[0]!.element as HTMLInputElement).value).toBe('蓝色标本')
   })
 })

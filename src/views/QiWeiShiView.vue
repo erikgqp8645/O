@@ -618,7 +618,7 @@ const noteHint = computed(() => {
 /** 手机宽度：盘面小，字相对放大（小盘只留大字） */
 const isPhone = useMediaQuery('(max-width: 520px)')
 
-/* ─── 底部：药材图 + 本草内容 ─────────────────────────────────── */
+/* ─── 顶部药材图 / 底部本草内容 ───────────────────────────────── */
 
 </script>
 
@@ -683,6 +683,17 @@ const isPhone = useMediaQuery('(max-width: 520px)')
       role="status"
       aria-live="polite"
     >{{ status }}</p>
+
+    <!-- 药材图：页面内容顶部（全宽横向大图轮播）；选药后展示该药图片，未选药不展示 -->
+    <div v-if="slug" class="gallery-wrap">
+      <HerbGallery
+        :groups="galleryGroups"
+        :editable="!!slug"
+        @upload="onUploadImages"
+        @remove="onRemoveImage"
+        @caption="onCaption"
+      />
+    </div>
 
     <main class="main">
       <div class="col-left">
@@ -864,24 +875,15 @@ const isPhone = useMediaQuery('(max-width: 520px)')
       </section>
     </main>
 
-    <!-- 药材图 + 本草内容：选药后读写数据库；未选药不展示药材图 -->
-    <div class="gallery-wrap">
-      <div class="bottom-grid">
-        <HerbGallery
-          :groups="galleryGroups"
-          :editable="!!slug"
-          @upload="onUploadImages"
-          @remove="onRemoveImage"
-          @caption="onCaption"
-        />
-        <HerbNote
-          :slug="slug || 'none'"
-          :name="detailName || '未选药'"
-          :source-name="slug && detailName !== slug ? slug : undefined"
-          v-model="noteText"
-          :hint="noteHint"
-        />
-      </div>
+    <!-- 本草内容：底部单独一块（原与药材图两栏并排，药材图已移到顶部） -->
+    <div class="note-wrap">
+      <HerbNote
+        :slug="slug || 'none'"
+        :name="detailName || '未选药'"
+        :source-name="slug && detailName !== slug ? slug : undefined"
+        v-model="noteText"
+        :hint="noteHint"
+      />
     </div>
   </div>
 </template>
@@ -1086,7 +1088,7 @@ const isPhone = useMediaQuery('(max-width: 520px)')
   color-scheme: dark;
 }
 
-/* ── 版面：左栏上气下味，右栏时盘；先占满一屏，药材图在下方滚动可见 ── */
+/* ── 版面：顶部全宽药材图（轮播），下方左气/味、右时盘占满一屏，底部本草内容 ── */
 .main {
   flex: 0 0 auto;
   height: calc(100vh - 50px);
@@ -1099,18 +1101,14 @@ const isPhone = useMediaQuery('(max-width: 520px)')
 
 .gallery-wrap {
   flex: 0 0 auto;
-  padding: 8px 28px 28px;
-}
-
-.bottom-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 3fr) minmax(320px, 2fr);
-  gap: 28px;
-  align-items: start;
-}
-
-.bottom-grid > :first-child {
   min-width: 0;
+  padding: 8px 28px 0;
+}
+
+.note-wrap {
+  flex: 0 0 auto;
+  min-width: 0;
+  padding: 8px 28px 28px;
 }
 
 .col-left {
@@ -1449,12 +1447,11 @@ const isPhone = useMediaQuery('(max-width: 520px)')
   }
 
   .gallery-wrap {
-    padding: 6px 16px 28px;
+    padding: 6px 16px 0;
   }
 
-  .bottom-grid {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 20px;
+  .note-wrap {
+    padding: 6px 16px 28px;
   }
 
   .col-left {

@@ -253,6 +253,11 @@ for (const width of [320, 360, 390, 414, 430]) {
     expect(save, '保存按钮不可见').not.toBeNull()
     expect(save!.x, '保存按钮左边缘出屏').toBeGreaterThanOrEqual(0)
     expect(save!.x + save!.width, '保存按钮右边缘出屏').toBeLessThanOrEqual(width)
+    // 顶部大图舞台也不能横向溢出
+    const hero = await page.locator('.hg-stage').boundingBox()
+    expect(hero, '大图舞台应可见').not.toBeNull()
+    expect(hero!.x).toBeGreaterThanOrEqual(0)
+    expect(hero!.x + hero!.width).toBeLessThanOrEqual(width)
     await expect(page.locator('.save-area > .save-btn')).toBeEnabled()
     await page.locator('.save-area > .save-btn').click()
     await expect(page.locator('.passcode')).toBeVisible()
@@ -285,7 +290,8 @@ test('问题8 · 选药后侧栏自动收起，首图 × 不被侧栏拦截', as
   await page.locator('.hg-strip').first().scrollIntoViewIfNeeded()
   await page.locator('[data-gallery-del="0"]').click()
   await expect(page.locator('.hg-thumb')).toHaveCount(1)
-  await expect(page.locator('.hg-cap').first()).toHaveText('blue')
+  // 删后补位成为当前大图，大图下方唯一图注输入框跟着变成 blue
+  await expect(page.locator('.hg-cap-edit')).toHaveValue('blue')
 })
 
 /* ── 问题 4 · 删首图后的缓存 ───────────────────────────────────── */
@@ -310,16 +316,17 @@ test('问题4 · 删首图后缩略图与放大层都是补位后的新图（不
 
   // 位置编号前移：URL 必须带版本号（否则命中 /images/0 的 300s 旧缓存）
   await expect(page.locator('.hg-thumb img').first()).toHaveAttribute('src', /images\/0\?v=\d+$/)
+  await expect(page.locator('.hg-main img')).toHaveAttribute('src', /images\/0\?v=\d+$/)
   expect(await imgPixel(page, '.hg-thumb img'), '缩略图仍是被删的红图').toEqual([0, 0, 255, 255])
+  expect(await imgPixel(page, '.hg-main img'), '顶部大图仍是被删的红图').toEqual([0, 0, 255, 255])
 
-  // 放大层同样是新图
-  await page.locator('.hg-thumb').first().click()
+  // 放大层同样是新图（点大图打开）
+  await page.locator('.hg-main').click()
   await expect(page.locator('.hg-lightbox img')).toBeVisible()
   expect(await imgPixel(page, '.hg-lightbox img')).toEqual([0, 0, 255, 255])
 })
 
 /* ── 问题 6 · 错误可见 ─────────────────────────────────────────── */
-
 test('问题6 · 输错口令时画面上有可见提示（不只 sr-only）', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await mockApi(page)
@@ -340,4 +347,83 @@ test('问题6 · 输错口令时画面上有可见提示（不只 sr-only）', a
   // 可见状态条不能是给读屏用的隐藏样式
   const cls = await notice.getAttribute('class')
   expect(cls).not.toContain('sr-only')
+})
+
+/* ── 新需求 · 药材图置顶 + 大图轮播 ───────────────────────────── */
+
+test('新需求 · 药材图在页面顶部全宽轮播，大图 / 缩略图 / 图注 / 删除联动', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await mockApi(page)
+  await page.addInitScript(() => {
+    window.localStorage.setItem('yisiguan:sidebar:expanded', JSON.stringify({ v: 2, expanded: true }))
+  })
+  await page.goto(PAGE_PATH)
+  await pickFromSidebar(page, '黄耆')
+  await expect(page.locator('.hg-thumb')).toHaveCount(2)
+  await enterPasscode(page)
+
+  // 位置：顶栏 / 状态条之后 → 药材图（全宽）→ 三盘 → 本草内容底部单独一块
+  const box = await page.evaluate(() => {
+    const r = (sel: string) => {
+      const el = document.querySelector(sel) as HTMLElement
+      const b = el.getBoundingClientRect()
+      return { top: b.top + window.scrollY, bottom: b.bottom + window.scrollY, width: b.width }
+    }
+    return { gallery: r('.gallery-wrap'), stage: r('.hg-stage'), main: r('.main'), note: r('.note-wrap') }
+  })
+  expect(box.gallery.top, '药材图应在三盘上方').toBeLessThan(box.main.top)
+  expect(box.note.top, '本草内容应在三盘下方').toBeGreaterThan(box.main.bottom - 1)
+  expect(box.gallery.width, '药材图区应占满内容宽度').toBeGreaterThan(1200)
+  expect(box.stage.width, '大图舞台应占满内容宽度').toBeGreaterThan(1200)
+
+  // 大图默认激活第一张，计数 1 / 2
+  await expect(page.locator('.hg-main')).toHaveAttribute('data-gallery-active', /images\/0$/)
+  await expect(page.locator('.hg-counter')).toHaveText('1 / 2')
+
+  // 约 4.5s 自动轮到下一张
+  await expect(page.locator('.hg-main')).toHaveAttribute('data-gallery-active', /images\/1$/, { timeout: 7000 })
+  await expect(page.locator('.hg-counter')).toHaveText('2 / 2')
+
+  // 鼠标悬停在舞台上：暂停轮动；手动上一张回到第一张也不走
+  await page.locator('.hg-stage').hover()
+  await page.locator('.hg-stage-prev').click()
+  await expect(page.locator('.hg-counter')).toHaveText('1 / 2')
+  // eslint-disable-next-line playwright/no-wait-for-timeout -- 验证悬停期间超过一个轮播周期也不会自动换图
+  await page.waitForTimeout(4700)
+  await expect(page.locator('.hg-counter')).toHaveText('1 / 2')
+
+  // 点大图打开原放大层；Esc 关闭
+  await page.locator('.hg-main').click()
+  await expect(page.locator('.hg-lightbox img')).toBeVisible()
+  await expect(page.locator('.hg-lightbox figcaption')).toContainText('1 / 2')
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.hg-lightbox')).toHaveCount(0)
+
+  // 点缩略图切换当前大图（不打开放大层）
+  await page.locator('.hg-thumb').nth(1).click()
+  await expect(page.locator('.hg-counter')).toHaveText('2 / 2')
+  await expect(page.locator('.hg-lightbox')).toHaveCount(0)
+  await page.locator('.hg-thumb').nth(0).click()
+  await expect(page.locator('.hg-counter')).toHaveText('1 / 2')
+
+  // 图注只有大图下方一份；清空发 PATCH，placeholder 用文件名兜底
+  await expect(page.locator('.hg-cap-edit')).toHaveCount(1)
+  await expect(page.locator('.hg-cap-edit')).toHaveValue('药材')
+  await page.locator('.hg-cap-edit').fill('')
+  await page.locator('.hg-cap-edit').blur()
+  await expect(page.locator('.hg-cap-edit')).toHaveValue('')
+  await expect(page.locator('.hg-cap-edit')).toHaveAttribute('placeholder', 'a.png')
+  await page.locator('.hg-main').hover()
+  await page.locator('.hg-main').click()
+  await expect(page.locator('.hg-lightbox figcaption')).toContainText('a.png')
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.hg-lightbox')).toHaveCount(0)
+
+  // 删掉当前激活的末尾图 → 激活索引收敛到新的最后一张
+  await page.locator('.hg-thumb').nth(1).click()
+  await expect(page.locator('.hg-counter')).toHaveText('2 / 2')
+  await page.locator('[data-gallery-del="1"]').click()
+  await expect(page.locator('.hg-thumb')).toHaveCount(1)
+  await expect(page.locator('.hg-counter')).toHaveText('1 / 1')
+  await expect(page.locator('.hg-main')).toHaveAttribute('data-gallery-active', /images\/0\?v=\d+$/)
 })
