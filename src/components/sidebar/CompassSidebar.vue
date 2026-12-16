@@ -172,6 +172,8 @@ const onToggleHandle = () => toggleExpanded()
 .sidebar--collapsed {
   transform: translateX(-100%);
   box-shadow: none;
+  /* 已收起（含正在收起的过渡期）不再拦截指针：否则会吞掉盘面 / 图组上的点击（qa 报告问题 8） */
+  pointer-events: none;
 }
 
 .sidebar__scroll {

@@ -17,8 +17,10 @@
 export interface HerbImage {
   /** 站内绝对路径（不含 base），如 /bencao/images/huangqi/01.png */
   src: string
-  /** 图注（缩略图与放大视图都显示） */
+  /** 图注（缩略图与放大视图都显示）；可为空，空时用 fallbackCaption 兜底 */
   caption: string
+  /** 图注为空时的兜底显示（如服务器上的文件名），避免缩略图 / 放大层出现空白 */
+  fallbackCaption?: string
   /** 替代文字（读屏用） */
   alt: string
 }

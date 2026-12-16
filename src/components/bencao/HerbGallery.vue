@@ -13,7 +13,7 @@
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
-import { HERB_IMAGE_GROUPS, type HerbImageGroup } from '@/data/bencao/images'
+import { HERB_IMAGE_GROUPS, type HerbImage, type HerbImageGroup } from '@/data/bencao/images'
 
 /**
  * 站点 base 前缀（VitePress 的 `base: '/O/'` 会注入 `import.meta.env.BASE_URL`）。
@@ -40,13 +40,22 @@ const emit = defineEmits<{
   caption: [groupIndex: number, imageIndex: number, caption: string]
 }>()
 
-/** editable 时图注变输入框：blur / Enter 提交（有变化才 emit） */
+/**
+ * 图注兜底显示：图注被清空时不能出现空白，退回文件名 / alt，再不行给占位语。
+ * 输入框绑的是原值（`img.caption`），所以清空后输入框保持空白、不会被回填（问题 9）。
+ */
+function shownCaption(img: HerbImage): string {
+  return img.caption || img.fallbackCaption || img.alt || '（无图注）'
+}
+
+/** editable 时图注变输入框：blur / Enter 提交（有变化才 emit）；允许清空 → 发空值 */
 function commitCaption(gi: number, ii: number, e: Event) {
   const input = e.target as HTMLInputElement
   const next = input.value.trim().slice(0, 60)
   const prev = props.groups?.[gi]?.images[ii]?.caption ?? ''
-  input.value = next || prev
-  if (next && next !== prev) emit('caption', gi, ii, next)
+  // 不再 `next || prev`：那样清空会被静默回填旧图注，接口永远收不到空值（问题 9）
+  input.value = next
+  if (next !== prev) emit('caption', gi, ii, next)
 }
 
 /** 编辑模式没有图组时也渲染外壳（提示可上传） */
@@ -157,20 +166,20 @@ onBeforeUnmount(() => {
           <button
             type="button"
             class="hg-thumb"
-            :aria-label="`放大查看：${img.caption}`"
+            :aria-label="`放大查看：${shownCaption(img)}`"
             :data-gallery-src="img.src"
             @click="openAt(gi, ii)"
           >
             <img :src="assetUrl(img.src)" :alt="img.alt" loading="lazy" decoding="async" />
-            <span class="hg-cap">{{ img.caption }}</span>
+            <span class="hg-cap">{{ shownCaption(img) }}</span>
           </button>
           <input
             v-if="editable"
             class="hg-cap-edit"
             :value="img.caption"
-            :aria-label="`改图注（当前：${img.caption}）`"
+            :aria-label="`改图注（当前：${img.caption || '空'}）`"
             maxlength="60"
-            placeholder="图注"
+            placeholder="图注（可留空）"
             @change="commitCaption(gi, ii, $event)"
             @keyup.enter="($event.target as HTMLInputElement).blur()"
           />
@@ -178,7 +187,7 @@ onBeforeUnmount(() => {
             v-if="editable"
             type="button"
             class="hg-del"
-            :aria-label="`删除图片：${img.caption}`"
+            :aria-label="`删除图片：${shownCaption(img)}`"
             :data-gallery-del="ii"
             @click.stop="onRemove(gi, ii)"
           >
@@ -196,7 +205,7 @@ onBeforeUnmount(() => {
         class="hg-lightbox"
         role="dialog"
         aria-modal="true"
-        :aria-label="`${current.group.name} · ${current.img.caption}`"
+        :aria-label="`${current.group.name} · ${shownCaption(current.img)}`"
         @click.self="close"
       >
         <button class="hg-close" type="button" aria-label="关闭" @click="close">×</button>
@@ -212,7 +221,7 @@ onBeforeUnmount(() => {
         <figure class="hg-figure">
           <img :src="assetUrl(current.img.src)" :alt="current.img.alt" />
           <figcaption>
-            <span>{{ current.group.name }} · {{ current.img.caption }}</span>
+            <span>{{ current.group.name }} · {{ shownCaption(current.img) }}</span>
             <em>{{ current.i + 1 }} / {{ current.total }}</em>
           </figcaption>
         </figure>

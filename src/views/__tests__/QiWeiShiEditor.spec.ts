@@ -184,9 +184,10 @@ describe('编辑器 · 图片', () => {
     })
     const calls = fetchMock.mock.calls
     expect(calls.some(([p, i]) => String(p).endsWith('/images/0') && (i as RequestInit).method === 'DELETE')).toBe(true)
-    // 剩下那张（原 idx 1）补位成 0
+    // 剩下那张（原 idx 1）补位成 0；删图后位置编号前移，URL 必须换版本号打破缓存，
+    // 否则 /images/0 会命中被删那张的 300s 缓存（缩略图仍是旧图）
     expect(w.get('[data-gallery-src]').attributes('data-gallery-src')).toBe(
-      '/api/herbs/%E9%BB%84%E8%80%86/images/0',
+      '/api/herbs/%E9%BB%84%E8%80%86/images/0?v=1',
     )
   })
 
