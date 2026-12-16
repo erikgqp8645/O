@@ -164,7 +164,7 @@ SVG 空间角 0° = 正右、顺时针增加；方位角 bearing 0° = 正北、
 
 - **API 客户端**：`src/utils/bencao/editorApi.ts`（类型 + fetch 封装 + 口令 sessionStorage + 纯映射），自检 `src/utils/bencao/__tests__/editorApi.spec.ts`；连库流程自检 `src/views/__tests__/QiWeiShiEditor.spec.ts`（fetch stub）。
 - **⚠️ change 双发**：药选择器用 `@change` 触发 `selectHerb`；`page.fill` + 手动 dispatch change 后，真实点击还会让浏览器失焦补发一次原生 change —— `selectHerb` 对同一 slug 必须幂等短路（已修，勿回退），否则刚点选的盘面状态会被服务器值冲掉。
-- **HerbNote / HerbGallery 已受控**：文本 `v-model`、图组 props 进 props；`HerbGallery` 加 `editable`（上传 / 删除只 emit，由 View 落库）。未选药时回退展示仓库静态登记（只读）。
+- **HerbNote / HerbGallery 已受控**：文本 `v-model`、图组 props 进 props；`HerbGallery` 加 `editable`（上传 / 删除只 emit，由 View 落库）。药材图归各药所有：未选药时不展示图组，选中某药才显示该药在数据库里的图片（黄芪 5 张已入库挂黄耆名下）。
 - **独立部署的 base**：构建时 `BENCAO_BASE=/ npm run build`（默认仍 `/O/` 给 GitHub Pages），产物 rsync 到 `jdy24:/opt/bencao/web/`，API 同域托管。
 
 - **气盘**：四气按四时四方落位（春温左、夏热上、秋凉右、冬寒下），盘心「平」可点选；**五格均可多选**（「平」可与四气同时选中，已选标签一并列出），再点取消；选中项按盘面位序（寒凉平温热）返回。筛选按并集；五格全选 = 不筛选（与全不选等效）。
@@ -174,7 +174,7 @@ SVG 空间角 0° = 正右、顺时针增加；方位角 bearing 0° = 正北、
 - **所选时间**：可点节气格 / 月建格，也可添加任意日期时刻、不限个数、可删除；所有已选时间在环上同时高亮（节气格 + 月建格 + 外缘编号针），焦点 = 最近一次点选 / 添加，点列表任意一条可切换焦点。
 - **标签**：添加时间时可带一个标签（`tag`，常用预设 `TIME_TAG_PRESETS`：种 / 开花 / 结果 / 采摘，也可自由输入，`normalizeTag` 去空白、限 8 字）；列表 chip、盘心读数、针提示、**盘外编号针旁**都显示标签；盘外标签沿半径排（文字方向与轴心对齐，左侧半盘翻转 180° 保持正立可读；盘外最长 3 字，超长取前 2 字 + 省略号，完整标签在针提示与列表里）；同一时刻重复添加时，新标签覆盖旧标签。
 - **顺时针高亮区间**：相邻两条（按列表顺序 ①→②、②→③……）在环上顺时针连一段半透明金弧并带尾箭头（`spanArcs` 纯函数；跨 0° 时 `to > 360`，同角度跳过，最后一条不绕回第一条）；弧段画在格之下、不遮文字。
-- **药材图**：页面底部 `HerbGallery.vue` 展示 `src/data/bencao/images.ts` 的 `HERB_IMAGE_GROUPS`（按药分组，`slug` 对应 `herbs.json`；黄芪底本作「黄耆」，两者都记）。图片放 `docs/public/bencao/images/<拼音>/`，每条有 `src`（站内绝对路径，不写 base，组件用 `import.meta.env.BASE_URL` 拼前缀）/ `caption` / `alt`；点缩略图放大（← → 切换、Esc / 遮罩关闭、打开时锁 body 滚动）。加图三步：放文件 → 改 `images.ts` → 跑 `src/data/bencao/__tests__/images.spec.ts`（校验文件存在 + slug 在药目里）。
+- **药材图**：页面底部 `HerbGallery.vue` 只在**选中某味药后**展示该药在 PostgreSQL 里的图片（`/api/herbs/:slug/images`，可上传/删图/改图注）；未选药不展示图组。仓库静态登记 `src/data/bencao/images.ts`（`HERB_IMAGE_GROUPS`，黄芪底本作「黄耆」）与 `docs/public/bencao/images/<拼音>/` 作为底图来源与单测数据（`src/data/bencao/__tests__/images.spec.ts` 校验文件存在 + slug 在药目里）；黄芪 5 张图已入库挂在 `黄耆` 名下（图注同 `images.ts`）。点缩略图放大（← → 切换、Esc / 遮罩关闭、打开时锁 body 滚动）。
 - **本草内容框**：底部与药材图并排（桌面左右两栏 `3fr / 2fr`，≤900px 叠在下方），`HerbNote.vue`；**受控组件**（`v-model`），文本由 View 持有、点顶栏「保存」写 PostgreSQL（读库回填；不再写 localStorage），有复制与二次确认清空。
 - **侧栏搜索 + 药目目录（仅本页）**：`CompassSidebar.vue` 的 `.sidebar__scroll` 顶部常驻 `#sidebar-top-slot`（空时 `display:none`，其它罗盘页不受影响）；本页 `QiWeiShiView` 用 `<Teleport v-if="sidebarSlotReady" to="#sidebar-top-slot">` 注入 `HerbCatalogNav.vue`（`slotReady` 在 `onMounted` 检查目标存在，单测单独挂 View 时不渲染不告警）。组件只 emit `select(slug)` → `selectHerb`（幂等），当前 `slug` 高亮并自动展开所在部：
   - **搜索框**：573 味药名 / slug / 目录药目（含括注别名，如搜「黄芪」命中「黄耆」）/ 别名模糊包含匹配；排序＝药名精确 > 前缀 > 药名包含 > 目录药目 > 别名；结果最多渲染 60 条，点结果 emit 并清空搜索回到目录。

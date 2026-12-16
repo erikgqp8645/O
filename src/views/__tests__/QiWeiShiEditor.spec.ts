@@ -165,11 +165,10 @@ describe('编辑器 · 保存', () => {
 })
 
 describe('编辑器 · 图片', () => {
-  it('未选药：静态图组（仓库登记）只读，无上传按钮', () => {
+  it('未选药：不展示图组与上传按钮（药材图归各药，选药后显示）', () => {
     vi.stubGlobal('fetch', stubApi())
     const w = mount(QiWeiShiView)
-    // 未选药 → 仓库静态登记的黄芪图组照常展示
-    expect(w.findAll('.hg-thumb').length).toBeGreaterThan(0)
+    expect(w.findAll('.hg-thumb')).toHaveLength(0)
     expect(w.find('.hg-upload').exists()).toBe(false)
   })
 

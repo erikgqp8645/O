@@ -23,7 +23,7 @@ import ShiDial from '@/components/bencao/ShiDial.vue'
 import WeiDial from '@/components/bencao/WeiDial.vue'
 import { useMediaQuery } from '@/composables/useMediaQuery'
 import { HERB_VIEWS } from '@/data/bencao'
-import { HERB_IMAGE_GROUPS, type HerbImageGroup } from '@/data/bencao/images'
+import type { HerbImageGroup } from '@/data/bencao/images'
 import {
   ApiError,
   deleteImage,
@@ -417,9 +417,9 @@ async function onCaption(_gi: number, ii: number, caption: string) {
   }
 }
 
-/** 图组：未选药 → 仓库登记的静态图组（只读）；选药 → 服务器图片（可编辑） */
+/** 图组：只在选中某味药后展示该药的服务器图片（可编辑）；未选药不展示 */
 const galleryGroups = computed<readonly HerbImageGroup[]>(() => {
-  if (!slug.value) return HERB_IMAGE_GROUPS
+  if (!slug.value) return []
   return [
     {
       slug: slug.value,
@@ -671,7 +671,7 @@ const isPhone = useMediaQuery('(max-width: 520px)')
       </section>
     </main>
 
-    <!-- 药材图 + 本草内容：未选药时展示仓库静态登记（只读），选药后读写数据库 -->
+    <!-- 药材图 + 本草内容：选药后读写数据库；未选药不展示药材图 -->
     <div class="gallery-wrap">
       <div class="bottom-grid">
         <HerbGallery
