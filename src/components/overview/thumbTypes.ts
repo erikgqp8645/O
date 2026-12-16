@@ -46,6 +46,10 @@ export type ThumbRenderKind =
   | 'ringstack'
   /** 易象罗盘：自带 11 层环的 YixiangDial（另一套坐标系） */
   | 'yixiang'
+  /** 卦气七十二候盘：自带五层环的 GuaQiDial（另一套坐标系） */
+  | 'guaqi'
+  /** 气味时三盘：三枚自带坐标系的盘（气 / 味 / 时）摆在一张画布上 */
+  | 'qiwei'
 
 /** 单枚缩略盘的完整规格 */
 export interface ThumbSpec {

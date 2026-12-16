@@ -7,8 +7,8 @@ const time = ref(new Date(2026, 9, 30, 12, 0, 0))
 const specs = buildThumbSpecs(() => time)
 
 describe('thumbSpecs · 与罗盘注册表的一致性', () => {
-  it('缩略盘数量与罗盘总数一致（13）', () => {
-    expect(specs).toHaveLength(13)
+  it('缩略盘数量与罗盘总数一致（15）', () => {
+    expect(specs).toHaveLength(15)
     expect(specs).toHaveLength(compasses.length)
   })
 
@@ -86,6 +86,21 @@ describe('thumbSpecs · 环层结构（防止与全屏盘漂移）', () => {
     expect(byId('conjunction-cycles').rings).toHaveLength(5)
   })
 
+  it('卦气七十二候盘走独立渲染方式（GuaQiDial），不走 RingStack', () => {
+    const s = byId('bencao-sancai')
+    expect(s.kind).toBe('guaqi')
+    expect(s.rings).toHaveLength(0)
+    // 394 × 1.12（含刻度外的月建名）
+    expect(s.outerRadius).toBeCloseTo(441.28, 6)
+  })
+
+  it('气味时三盘走独立渲染方式（三枚自带坐标系的盘），不走 RingStack', () => {
+    const s = byId('qiwei-shi')
+    expect(s.kind).toBe('qiwei')
+    expect(s.rings).toHaveLength(0)
+    expect(s.outerRadius).toBe(500)
+  })
+
   it('易象罗盘走独立渲染方式（YixiangDial），不走 RingStack', () => {
     const s = byId('yixiang-luopan')
     expect(s.kind).toBe('yixiang')
@@ -99,7 +114,7 @@ describe('thumbSpecs · 时间粒度与圆心', () => {
   it('仅六十甲子盘按秒推进，其余按分推进', () => {
     const seconds = specs.filter((s) => s.precision === 'second').map((s) => s.id)
     expect(seconds).toEqual(['liushi-jiazi'])
-    expect(specs.filter((s) => s.precision === 'minute')).toHaveLength(12)
+    expect(specs.filter((s) => s.precision === 'minute')).toHaveLength(14)
   })
 
   it('需要实况圆心的盘都声明了对应的圆心类型', () => {

@@ -46,6 +46,7 @@ import PolygonViz from '@/components/viz/PolygonViz.vue'
 import DivChartViz from '@/components/viz/DivChartViz.vue'
 import TripleViz from '@/components/viz/TripleViz.vue'
 import ChongViz from '@/components/viz/ChongViz.vue'
+import WuxingCircle from '@/components/viz/WuxingCircle.vue'
 
 // 罗盘一览页（挂到 docs/compass/index.md，走默认主题 layout）
 import HomeView from '@/views/HomeView.vue'
@@ -65,6 +66,10 @@ import QiMenDunJiaView from '@/views/QiMenDunJiaView.vue'
 import HuangDiNeiJingView from '@/views/HuangDiNeiJingView.vue'
 import ConjunctionCyclesView from '@/views/ConjunctionCyclesView.vue'
 import YixiangLuopanView from '@/views/YixiangLuopanView.vue'
+// 卦气七十二候盘
+import GuaQiHouView from '@/views/GuaQiHouView.vue'
+// 气味时三盘
+import QiWeiShiView from '@/views/QiWeiShiView.vue'
 
 // 卦关系盘圆心 + 文本环（RingStack 架构）
 import GuaRelationCenter from '@/components/centers/GuaRelationCenter.vue'
@@ -113,6 +118,7 @@ export default {
     app.component('DivChartViz', DivChartViz)
     app.component('TripleViz', TripleViz)
     app.component('ChongViz', ChongViz)
+    app.component('WuxingCircle', WuxingCircle)
 
     // 罗盘 View 全局注册（供 docs/compass/*.md 直接调用）
     app.component('HomeView', HomeView)   // /compass/ 罗盘一览（page layout）
@@ -130,6 +136,8 @@ export default {
     app.component('HuangDiNeiJingView', HuangDiNeiJingView)
     app.component('ConjunctionCyclesView', ConjunctionCyclesView)
     app.component('YixiangLuopanView', YixiangLuopanView)
+    app.component('GuaQiHouView', GuaQiHouView)
+    app.component('QiWeiShiView', QiWeiShiView)
     app.component('GuaRelationCenter', GuaRelationCenter)
     app.component('GuaRelationTextRing', GuaRelationTextRing)
   },

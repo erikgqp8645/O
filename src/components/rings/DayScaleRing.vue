@@ -170,7 +170,7 @@ const yearLayout = computed(() => {
       label,
       pointSymbol: 'tick',
       pointColor,
-      fontSize: isJiaziAnchor ? 9 : 7,
+      fontSize: isJiaziAnchor ? 9 : props.showGanzhi ? 7 : 11,
       tickInnerRatio: Math.max(0.4, tickInnerRatio),
       tickOuterRatio: 1.0,
       tickWidth,
@@ -231,8 +231,10 @@ const ringData = computed((): PointRingData => {
     innerRadius: props.innerRadius,
     startDegree: props.startDegree,
     labelColor: '#FFFFFF',
-    labelOffset: layout.labelOffset,
-    labelOffsetBase: 'inner',
+    // 回归年盘：月份标签放到刻度环外缘并放大（环内 7px 会压在刻度上，实际看不见）；
+    // 京房盘：日干支标签留在环内缘，避免与相邻环相撞。
+    labelOffset: props.showGanzhi ? layout.labelOffset : 14,
+    labelOffsetBase: props.showGanzhi ? 'inner' : 'outer',
     circleColor: '#444444',
     circleWidth: 0.5,
     pointSymbol: 'tick',
