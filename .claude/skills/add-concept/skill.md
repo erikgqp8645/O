@@ -47,6 +47,9 @@ skill 内置的「概念 → 对应罗盘」映射，供判定段 8 是否需要
 | 二十八宿 / 四象 / 七曜 / 岁差（星宿视角） | `/compass/planet-mansion` | 七曜入宿天象盘 |
 | 二十四节气（置闰视角）/ 闰月 / 农历月份 / 月相 | `/compass/tropical-year` | 回归年闰月盘 |
 | 二十四节气（六日七分视角） | `/compass/jingfang` | 京房十二消息卦盘 |
+| 四气 / 五味 / 本草性情 / 三才 | `/compass/bencao-sancai` | 本草三才式盘 |
+| 道地 / 形色质地（本草八维） | `/compass/bencao-sancai` | 本草三才式盘 |
+| 七十二候 / 十二消息卦（物候视角） | `/compass/bencao-sancai` | 本草三才式盘 |
 
 若概念不在上表 → 该页不加段 8，只留段 7 的 `参见 [标题](./slug)`（参考 [shichen.md](docs/concepts/shichen.md)、[si-xiang.md](docs/concepts/si-xiang.md)、[najia.md](docs/concepts/najia.md)、[shi-ying.md](docs/concepts/shi-ying.md)）。
 

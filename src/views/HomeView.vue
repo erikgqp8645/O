@@ -40,7 +40,7 @@ import logoUrl from '@/assets/andaoai-logo-dark.svg'
       <span class="overview-entry-body">
         <span class="overview-entry-title">罗盘总览</span>
         <span class="overview-entry-desc">
-          十三个罗盘同页实况缩略，一眼纵览全站盘面，点击任一枚进入全屏盘
+          十五个罗盘同页实况缩略，一眼纵览全站盘面，点击任一枚进入全屏盘
         </span>
       </span>
       <span class="overview-entry-arrow" aria-hidden="true">→</span>

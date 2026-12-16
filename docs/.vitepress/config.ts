@@ -12,15 +12,16 @@ export default defineConfig({
   title: '乙巳观',
   description: '道由天观 · 古代天文与易学算法的可视化观测台',
 
-  // 与主项目一致的 base，配合 GitHub Pages 部署
-  base: '/O/',
+  // 与主项目一致的 base，配合 GitHub Pages 部署；
+  // 独立部署（本草编辑器上云，http://117.72.75.250:5400 由 API 同域托管）时用 BENCAO_BASE=/ 构建
+  base: process.env.BENCAO_BASE ?? '/O/',
 
   // 文档产物输出到项目根 dist/（GitHub Actions 部署此目录）
   outDir: '../dist',
 
   // 复用主项目已有的品牌 favicon
   head: [
-    ['link', { rel: 'icon', type: 'image/svg+xml', href: '/O/favicon.svg' }],
+    ['link', { rel: 'icon', type: 'image/svg+xml', href: `${process.env.BENCAO_BASE ?? '/O/'}favicon.svg` }],
     ['meta', { name: 'theme-color', content: '#4a2c7a' }],
     ['meta', { name: 'author', content: 'AnDaoAi' }],
   ],
@@ -68,10 +69,22 @@ export default defineConfig({
       { text: '观数', link: '/math/' },
       { text: '通用概念', link: '/concepts/' },
       { text: '罗盘', link: '/compass/' },
+      { text: '本草', link: '/bencao/' },
       { text: '开发文档', link: '/dev/' },
     ],
 
     sidebar: {
+      '/bencao/': [
+        {
+          text: '本草天地人',
+          items: [
+            { text: '导读', link: '/bencao/' },
+            { text: '八维模型', link: '/bencao/bendi' },
+            { text: '三才与讲义', link: '/bencao/jiangyi' },
+            { text: '数据来源', link: '/bencao/shuju' },
+          ],
+        },
+      ],
       '/books/': [
         {
           text: '古籍笔记',
@@ -248,6 +261,7 @@ export default defineConfig({
           text: '象数与义理',
           collapsed: false,
           items: [
+            { text: '五行 · 生克乘侮', link: '/concepts/wuxing' },
             { text: '六十四卦 · 序卦', link: '/concepts/sixty-four-gua' },
             { text: '八宫卦', link: '/concepts/eight-palace' },
           ],

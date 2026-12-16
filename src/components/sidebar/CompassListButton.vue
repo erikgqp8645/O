@@ -24,7 +24,7 @@ import { useIsMobile } from '@/composables/useMediaQuery'
  *    · 移动端（≤768px）侧栏是底部弹出面板，左上角恒空闲，固定 10px。
  *    过渡时长与侧栏的 transform 0.25s 一致，两边同步滑动。
  *
- *  挂载点：CompassLayout → 13 个罗盘页通用。
+ *  挂载点：CompassLayout → 15 个罗盘页通用。
  * ════════════════════════════════════════════════════════════════
  */
 

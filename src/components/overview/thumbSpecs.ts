@@ -1,5 +1,5 @@
 /**
- * 罗盘总览 · 13 枚缩略盘规格
+ * 罗盘总览 · 15 枚缩略盘规格
  *
  * ════════════════════════════════════════════════════════════════
  *  这份「规格表」是各全屏罗盘环配置的**缩略版镜像**：
@@ -135,7 +135,7 @@ function buildLiushiJiaziRings(time: Ref<Date>): ThumbRingConfig[] {
 }
 
 /**
- * 构建 13 枚缩略盘的规格表
+ * 构建 15 枚缩略盘的规格表
  *
  * @param timeOf 按粒度取时间 ref 的工厂（秒 / 分）
  */
@@ -569,6 +569,36 @@ export function buildThumbSpecs(timeOf: ThumbTimeSource): ThumbSpec[] {
       kind: 'yixiang',
       // 易象盘面坐标系 800×800，外缘 R=380 × 1.35 = 513
       outerRadius: 513,
+      gap: 0,
+      rings: [],
+      center: 'none',
+      precision: 'minute'
+    },
+
+    // ── 14. 卦气七十二候盘 ─────────────────────────────────
+    {
+      id: 'bencao-sancai',
+      name: '卦气七十二候盘',
+      category: '易学',
+      summary: '单盘 · 365 刻度 · 甲子 · 消息卦 · 七十二候 · 节气',
+      kind: 'guaqi',
+      // 盘面坐标系 800×800，外缘 R=380，月建名到 393；取 394 × 1.12
+      outerRadius: 394 * 1.12,
+      gap: 0,
+      rings: [],
+      center: 'none',
+      precision: 'minute'
+    },
+
+    // ── 15. 气味时三盘 ─────────────────────────────────────
+    {
+      id: 'qiwei-shi',
+      name: '气味时三盘',
+      category: '本草',
+      summary: '四气 · 五味 · 节气月建，点选即选',
+      kind: 'qiwei',
+      // 画布 1000×1000：三盘按全屏页版面摆放
+      outerRadius: 500,
       gap: 0,
       rings: [],
       center: 'none',

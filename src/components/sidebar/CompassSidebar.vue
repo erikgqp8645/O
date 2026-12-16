@@ -101,6 +101,12 @@ const onToggleHandle = () => toggleExpanded()
 
     <div class="sidebar__scroll">
       <!--
+        页面顶部插槽：由具体 View 通过 <Teleport to="#sidebar-top-slot"> 注入
+        （例如气味时三盘页的「搜索药材 + 药目目录」）。空时占 0 高，不影响其它罗盘页。
+      -->
+      <div id="sidebar-top-slot" class="sidebar-top-slot"></div>
+
+      <!--
         视图选项 section：Teleport 目标 #sidebar-view-tools 常驻 DOM。
         section 有 .section--auto-hide 修饰：当 Teleport 目标为空时整块隐藏（CSS :has(:empty)）
       -->
@@ -242,6 +248,10 @@ const onToggleHandle = () => toggleExpanded()
 
 /* 关键：当 Teleport 目标（子节点）为空时，整块 section 自动隐藏 */
 .section--auto-hide:has(.view-tools-slot:empty) {
+  display: none;
+}
+
+.sidebar-top-slot:empty {
   display: none;
 }
 

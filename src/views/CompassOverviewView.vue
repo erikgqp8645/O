@@ -3,13 +3,13 @@
  * 罗盘总览 · 汇总页
  *
  * ════════════════════════════════════════════════════════════════
- *  把站内 13 个罗盘并排陈列在一页上，每枚一枚**实况缩略盘**，
+ *  把站内 15 个罗盘并排陈列在一页上，每枚一枚**实况缩略盘**，
  *  点击任一枚进入对应全屏罗盘。
  *
  *  🔑 三条关键设计
  *  ────────────────────────────────────────────────────────────
  *  ① 不复用各罗盘的 View
- *     13 个 View 各自绑定全屏罗盘专属副作用（Teleport 抢挂载点、
+ *     15 个 View 各自绑定全屏罗盘专属副作用（Teleport 抢挂载点、
  *     独立秒级时钟、滚轮劫持、定位授权、传感器遮罩、模块级单例），
  *     并排挂载必然互相打架。缩略盘改用底层环组件另建一套小尺寸盘面，
  *     同样的 RingStack + 同样的环组件 + 同样的坐标系 ——
@@ -17,10 +17,10 @@
  *
  *  ② 单一时间源 + 时间分桶
  *     全页共用一个 controlledTime（1Hz 实时时钟，支持 URL ?t=）。
- *     但 13 枚盘若都按秒重算，苏州星图 / 会合连线会被放大 13 倍。
+ *     但 15 枚盘若都按秒重算，苏州星图 / 会合连线会被放大 15 倍。
  *     故按「盘面实际变化粒度」把时间分桶：
  *       · 六十甲子六环 → 秒（唯一按秒变化的盘，秒柱逐秒跳动）
- *       · 其余 12 枚   → 分（多数盘面的变化粒度本就是分/时/日）
+ *       · 其余 14 枚   → 分（多数盘面的变化粒度本就是分/时/日）
  *     分桶先取数字 key 再还原 Date，保证同一桶内引用稳定，
  *     下游 computed 命中缓存（见 utils/overview/thumbGeometry.ts）。
  *
@@ -37,6 +37,8 @@ import { withBase } from 'vitepress'
 
 import CompassThumb from '@/components/overview/CompassThumb.vue'
 import YixiangThumb from '@/components/overview/YixiangThumb.vue'
+import GuaQiHouThumb from '@/components/overview/GuaQiHouThumb.vue'
+import QiWeiShiThumb from '@/components/overview/QiWeiShiThumb.vue'
 import LazyThumb from '@/components/overview/LazyThumb.vue'
 import XiantianSquareThumb from '@/components/overview/XiantianSquareThumb.vue'
 import {
@@ -135,7 +137,7 @@ const clockText = computed(() => {
     <header class="overview-header">
       <a class="back-link" :href="withBase('/compass/')">← 罗盘一览</a>
       <h1 class="overview-title">罗盘总览</h1>
-      <p class="overview-subtitle">十三个罗盘 · 同页实况 · 点击任一枚进入全屏盘</p>
+      <p class="overview-subtitle">十五个罗盘 · 同页实况 · 点击任一枚进入全屏盘</p>
       <p class="overview-clock">当前时刻 {{ clockText }}</p>
     </header>
 
@@ -147,7 +149,13 @@ const clockText = computed(() => {
         :href="withBase(`/compass/${spec.id}`)"
         :aria-label="`${spec.name} —— ${spec.summary}`"
       >
-        <div class="thumb-frame" :class="{ 'thumb-frame--yixiang': spec.kind === 'yixiang' }">
+        <div
+          class="thumb-frame"
+          :class="{
+            'thumb-frame--yixiang': spec.kind === 'yixiang',
+            'thumb-frame--qiwei': spec.kind === 'qiwei'
+          }"
+        >
           <LazyThumb>
             <!-- 标准同心环罗盘 -->
             <CompassThumb
@@ -231,7 +239,10 @@ const clockText = computed(() => {
               </template>
             </CompassThumb>
             <!-- 易象罗盘：独立坐标系 + 宣纸朱砂配色 -->
-            <YixiangThumb v-else :snapshot="yixiangSnapshot" />
+            <YixiangThumb v-else-if="spec.kind === 'yixiang'" :snapshot="yixiangSnapshot" />
+            <!-- 气味时三盘：三枚盘摆在一张方画布上 -->
+            <QiWeiShiThumb v-else-if="spec.kind === 'qiwei'" :time="minuteTime" />
+            <GuaQiHouThumb v-else :time="minuteTime" />
           </LazyThumb>
         </div>
 
@@ -333,6 +344,11 @@ const clockText = computed(() => {
   background: #05060a;
   overflow: hidden;
   margin-bottom: 16px;
+}
+
+/* 气味时三盘：左二右一的版面不是正圆，缩略框改圆角方框 */
+.thumb-frame--qiwei {
+  border-radius: 12px;
 }
 
 .thumb-meta {

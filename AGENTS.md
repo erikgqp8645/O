@@ -21,12 +21,15 @@
 
 ## Project layout
 
-- `docs/` — VitePress 站点根（`docs/.vitepress/config.ts` 配 `base: '/O/'`，输出 `dist/`）；其中 `docs/compass/*.md` 走自定义 `layout: compass` 全屏布局
+- `docs/` — VitePress 站点根（`docs/.vitepress/config.ts` 配 `base: '/O/'`，输出 `dist/`）；其中 `docs/compass/*.md` 走自定义 `layout: compass` 全屏布局，`docs/bencao/*.md` 是本草天地人的导读 / 模型 / 讲义 / 数据来源
 - `src/views/` — 顶层罗盘 View（Layer 2，组合层；唯一持有 `controlledTime` 状态）
 - `src/components/rings/` — 环组件（Layer 3，含 `qimen-dun-jia/`、`wuyun-liuqi/`、`conjunction-cycles/`、`guan-dou/` 等子目录）
 - `src/components/centers/` — 圆心组件（Layer 3）
 - `src/components/base/` — 基础渲染（`PolarCanvas` / `RingStack` / `DataRing` 等 Layer 4）
 - `src/composables/` — 共享组合式函数（`useLiveClock`、`useAltDragPan` 等）
+- `src/components/bencao/` — 卦气盘盘面（`GuaQiDial`，自带 800×800 坐标，不走 RingStack；`BencaoDial` 等本草盘组件已撤、留档）与气味时三盘组件（`QiDial` / `WeiDial` / `ShiDial`）
+- `src/data/bencao/` — 本草底本（573 味 JSON）+ 卦气七十二候 / 讲义结构化数据
+- `src/utils/bencao/` — 卦气盘锚点反解、气味时三盘逻辑与八维归类（纯函数，自检在同一目录 `__tests__/`）
 - `src/utils/` — 纯函数工具层（Layer 5：`celestial.ts` / `geometry.ts` / `liushiJiazi.ts` / `qimenDunJia.ts` 等）
 - `src/data/` — 静态数据（二十八宿、北斗恒星等）
 - `src/compasses/` — 罗盘元数据注册表（驱动 `HomeView` 卡片列表）
@@ -61,14 +64,14 @@
 
 ## 罗盘总览汇总页（2026-10-31 新增）
 
-`/O/compass/overview` —— 把站内 13 个罗盘并排陈列在一页，每枚一枚**实况缩略盘**，点击进入对应全屏罗盘。入口在罗盘一览页（`src/views/HomeView.vue`）页尾。
+`/O/compass/overview` —— 把站内 15 个罗盘并排陈列在一页，每枚一枚**实况缩略盘**，点击进入对应全屏罗盘。入口在罗盘一览页（`src/views/HomeView.vue`）页尾。
 
 - **不是罗盘，故不入 `compasses[]`**：注册表驱动首页卡片与 `useCompassMeta` 匹配，把汇总页注册进去会自我包含。汇总页走 `layout: page`（默认主题，可滚动），不是全屏盘用的 `layout: compass`（`position: fixed`、不可滚动）。
-- **不复用各罗盘的 View**：13 个 View 各自绑定全屏专属副作用（`Teleport to="#sidebar-view-tools"` 抢挂载点、独立 `useLiveClock` 秒级定时器、`useAltDragPan` 滚轮 `preventDefault` 劫持页面滚动、`useGeolocation` 弹定位授权、`usePhoneOrientation` 传感器遮罩、`provideCompassContext` 模块级单例），并排挂载必然互相打架。
+- **不复用各罗盘的 View**：15 个 View 各自绑定全屏专属副作用（`Teleport to="#sidebar-view-tools"` 抢挂载点、独立 `useLiveClock` 秒级定时器、`useAltDragPan` 滚轮 `preventDefault` 劫持页面滚动、`useGeolocation` 弹定位授权、`usePhoneOrientation` 传感器遮罩、`provideCompassContext` 模块级单例），并排挂载必然互相打架。
   缩略盘改用**底层环组件**另建一套小尺寸盘面：同样的 `RingStack` + 同样的环组件 + 同样的坐标系，只把 `viewBox` 缩小 —— 环层比例与锚点方位与全屏盘严格一致。
-- **落点**：`src/components/overview/`（`CompassThumb` / `YixiangThumb` / `LazyThumb` / `XiantianSquareThumb` + `thumbSpecs.ts` 规格表）、`src/utils/overview/thumbGeometry.ts`（纯函数）、`src/views/CompassOverviewView.vue`、`docs/compass/overview.md`。
+- **落点**：`src/components/overview/`（`CompassThumb` / `YixiangThumb` / `GuaQiHouThumb` / `QiWeiShiThumb` / `LazyThumb` / `XiantianSquareThumb` + `thumbSpecs.ts` 规格表）、`src/utils/overview/thumbGeometry.ts`（纯函数）、`src/views/CompassOverviewView.vue`、`docs/compass/overview.md`。
 - **⚠️ 规格表是各全屏盘环配置的镜像**：改了某个全屏盘的环配置，`thumbSpecs.ts` 要同步改一次，否则缩略图与全屏盘对不上。`thumbSpecs.spec.ts` 有「每个罗盘都必须有缩略规格 + 环数」的一致性断言兜底。
-- **⚠️ 时间分桶**：全页共用一个 1Hz 时钟，但 13 枚盘若都按秒重算，苏州星图 / 会合连线会被放大 13 倍。按「盘面实际变化粒度」分桶：六十甲子六环按**秒**（唯一按秒变化的盘），其余 12 枚按**分**。
+- **⚠️ 时间分桶**：全页共用一个 1Hz 时钟，但 15 枚盘若都按秒重算，苏州星图 / 会合连线会被放大 15 倍。按「盘面实际变化粒度」分桶：六十甲子六环按**秒**（唯一按秒变化的盘），其余 14 枚按**分**。
   🔑 分桶必须**先取数字 key 再还原 Date**（`timeBucketKey` / `timeFromBucketKey`）——直接 `computed(() => new Date(...))` 每秒都返回新对象，下游 computed 会被逐秒唤醒，分桶白做。
 - **⚠️ 汇总页刻意不用 `useUrlTime`**：`useUrlTime` 会把时刻写回 URL `?t=`，下次加载据此冻结时钟（其余罗盘页靠侧栏「回到实时」解开，本仓目前并无该按钮）。汇总页是实况陈列面且**没有侧栏**，冻结即死盘 —— 故自带实时时钟、不绑 URL。
 - **懒渲染**：`LazyThumb` 用 `IntersectionObserver`，重计算的盘（苏州石刻图 / 会合周期 / 七曜入宿）滚到视口附近才挂载，挂载后不再卸载。
@@ -132,6 +135,51 @@ SVG 空间角 0° = 正右、顺时针增加；方位角 bearing 0° = 正北、
 ⚠️ **六十四卦卦名的字序**：卦名前字为**上卦（外卦）**、后字为**下卦（内卦）**，如「水火既济」＝上坎下离、「地雷复」＝上坤下震。`value` 编码为 `下卦值 + 上卦值 × 8`（bit0 = 初爻）。写断言时勿按「前字为下卦」的直觉反推。
 
 ⚠️ `src/utils/yixiang/geometry.ts` 顶部的角度约定注释：SVG 0° = 正右、90° = 正下、180° = 正左、270° = 正上；因盘面是上南下北，**正上 = 南、正右 = 西**，别按现代地图习惯反推。
+
+## 卦气七十二候盘 · 口径（改盘面前先读）
+
+2026-12-12 起，本页由「本草三才 + 卦气」双盘改为**卦气单盘**，同日再把**五行盘**并到左侧（路由 `/compass/bencao-sancai` 不变）：左盘读「配属」（52% 宽，自带独立视口：滚轮缩放 / Alt·中键平移 / 双击回正），右盘读「时」（48% 宽，可缩放 / 平移），窄屏（≤860px）上下叠放。卦气盘面 800×800、R=380，由 View 以 `scale(1.06)`、画布 900×900 居中，盘面在 `src/components/bencao/GuaQiDial.vue`；五行盘在 `src/components/viz/WuxingCircle.vue`。
+
+| 盘 | 由内向外 | 讲 |
+|---|---|---|
+| 五行盘（左） | 五行 / 五脏 → 人体（五腑 ｜ 五官 · 形体 · 其华 ｜ 五液 · 情志）→ 自然（五味 · 五色 ｜ 五方 · 五季 ｜ 五音 · 五化），块间留白 | 配属 · 生克 |
+| 卦气盘（右） | 月建（正月建寅，刻度外一圈）→ 365 日刻度 → 六十甲子 → 十二消息卦（六爻）→ 七十二候（候应径向字）→ 二十四节气（外圈十二节 / 内圈十二中气交替）→ 中心当令 | 时 |
+
+- **五行盘**：五格与内圈五行同角度对齐，实线顺时针相生、虚线五角弦相克；配属数据 `src/data/wuxing.ts`、配色 `src/utils/wuxing.ts` 的 `WUXING_COLORS`，自检 `src/components/viz/__tests__/WuxingCircle.spec.ts`。`/concepts/wuxing` 原「配属总表」已并入盘面，不要再单列表格。
+
+- **外盘面**：365 道发丝刻度按真实节气日期落位（不是等分格），日 / 五日 / 节气三级；与回归年盘 `DayScaleRing` 同一手法。刻度之外再挂**月建名**（正月建寅：寅=正月…丑=十二月），与消息卦同格，当月高亮；缩略盘外缘相应放到 R≈394。
+- **方位**：罗盘古式上南下北，正下恒为子中=冬至。节气环、消息卦、甲子**同轴按格心**锚定（复卦居冬至、甲子位冬至，京房「冬至日甲子」）；月建分界落在**节气点**上 —— 寅月严格起于立春、居中于雨水。锚点唯一实现在 `src/utils/bencao/rings.ts`，自检 `src/utils/bencao/__tests__/rings.spec.ts`（含「正月起于立春」断言）。
+- **四圈对位**（硬约束）：月建起于节气点（寅月起于立春、居中于雨水）；一月建 = 五个甲子；一节气 = 三候。
+- **节气环两圈交替**：外圈十二「节」、内圈十二「中气」，各格 30°、横排字落格心；中气格界即月建线。分格线单独画（`termDividers`）并朝另一圈内收 3 单位，节气环字号固定 11.5 不随 `compact` 放量 —— 横排两字在盘左右两侧沿半径外扩，整格描边或放大字号都会压到邻圈的字。
+- **已撤**：本草三才盘（八卦 / 天地带 / 盘心）与寻药 / 八维面板已撤除；`BencaoDial.vue` 等组件保留但不再挂载。八维只作为 `/bencao/` 的读法文档存在，不要再接回盘面。
+- **待补**：文档维度在底本中无据即留空并显示「待补」，不用默认值、不用假数据、不用相邻值顶替。
+- **底本与重跑**：`src/data/bencao/*.json` 由 `scripts/parse-qiwei.mjs` + `scripts/parse-appearance.mjs` 生成。「对位原理」是目录药目页码 P 与正文 `---{page N}---` 的恒定偏移 N = P + 32 —— 结构级对齐，不做字符近似。
+- **缩略盘**：`GuaQiHouThumb.vue`（`kind: 'guaqi'`），由总览页传入分钟级时间现算 `TimeSnapshot`；`thumbSpecs.ts` 与全屏盘同构，改盘面要同步改，`thumbSpecs.spec.ts` 有环数 / 半径断言兜底。
+
+## 气味时三盘 · 口径（改盘面前先读）
+
+`/compass/qiwei-shi` 是**选择页**，不绑 URL 时间、不起秒级时钟、不用 `#sidebar-view-tools`（只在侧栏顶部插槽注入本草搜索与目录，见下）：左栏上气盘、下味盘，右栏时盘 + 添加任意时间 + 已选列表；≤900px 上二下一。组件在 `src/components/bencao/{Qi,Wei,Shi}Dial.vue`，纯逻辑在 `src/utils/bencao/qiweiShi.ts`，页面自检 `src/views/__tests__/QiWeiShiView.spec.ts`、逻辑自检 `src/utils/bencao/__tests__/qiweiShi.spec.ts`。
+
+〔持久化 · 2026-12-16 起〕本页已是**本草性情编辑器**：顶栏选药（573 味药目，`editorApi.ts` 连京东云 API）→ 回填三盘 / 色形质地 / 图 / 文；顶栏「保存」全量 PUT 到 PostgreSQL（读公开、写凭口令，口令存 sessionStorage）。API 与部署详见任务文档 `design/qiwei-editor/plan.md`；线上 <http://117.72.75.250:5400>。
+
+- **API 客户端**：`src/utils/bencao/editorApi.ts`（类型 + fetch 封装 + 口令 sessionStorage + 纯映射），自检 `src/utils/bencao/__tests__/editorApi.spec.ts`；连库流程自检 `src/views/__tests__/QiWeiShiEditor.spec.ts`（fetch stub）。
+- **⚠️ change 双发**：药选择器用 `@change` 触发 `selectHerb`；`page.fill` + 手动 dispatch change 后，真实点击还会让浏览器失焦补发一次原生 change —— `selectHerb` 对同一 slug 必须幂等短路（已修，勿回退），否则刚点选的盘面状态会被服务器值冲掉。
+- **HerbNote / HerbGallery 已受控**：文本 `v-model`、图组 props 进 props；`HerbGallery` 加 `editable`（上传 / 删除只 emit，由 View 落库）。药材图归各药所有：未选药时不展示图组，选中某药才显示该药在数据库里的图片（黄芪 5 张已入库挂黄耆名下）。
+- **独立部署的 base**：构建时 `BENCAO_BASE=/ npm run build`（默认仍 `/O/` 给 GitHub Pages），产物 rsync 到 `jdy24:/opt/bencao/web/`，API 同域托管。
+
+- **气盘**：四气按四时四方落位（春温左、夏热上、秋凉右、冬寒下），盘心「平」可点选；**五格均可多选**（「平」可与四气同时选中，已选标签一并列出），再点取消；选中项按盘面位序（寒凉平温热）返回。筛选按并集；五格全选 = 不筛选（与全不选等效）。
+- **味盘**：五味与五行盘同角度（酸木 198°、苦火 270°、甘土 342°、辛金 54°、咸水 126°），多选、不设上限；**同一盘内全选 = 不筛选**（与全不选等效）。
+- **时盘**：外圈十二月建（正月建寅，节为月之始）、内圈二十四节气、最外 365 日刻度；冬至正下，月建格界 = 节气点。节气落位与刻度一律按 `getSolarTermPositions` / `getDayOfYear` 算**真实节气日期**（不用近似日期），环布局复用 `utils/bencao/rings.ts` 的锚点口径。
+- **环年与跨年**：环年 = 焦点时间所在环年（冬至之前属上一环年），无焦点时取今日环年；跨年时间按回归月日落位（取落在该时间真实节气格里的那个同月同日），年份只用于算该日的真实节气与月建。
+- **所选时间**：可点节气格 / 月建格，也可添加任意日期时刻、不限个数、可删除；所有已选时间在环上同时高亮（节气格 + 月建格 + 外缘编号针），焦点 = 最近一次点选 / 添加，点列表任意一条可切换焦点。
+- **标签**：添加时间时可带一个标签（`tag`，常用预设 `TIME_TAG_PRESETS`：种 / 开花 / 结果 / 采摘，也可自由输入，`normalizeTag` 去空白、限 8 字）；列表 chip、盘心读数、针提示、**盘外编号针旁**都显示标签；盘外标签沿半径排（文字方向与轴心对齐，左侧半盘翻转 180° 保持正立可读；盘外最长 3 字，超长取前 2 字 + 省略号，完整标签在针提示与列表里）；同一时刻重复添加时，新标签覆盖旧标签。
+- **顺时针高亮区间**：相邻两条（按列表顺序 ①→②、②→③……）在环上顺时针连一段半透明金弧并带尾箭头（`spanArcs` 纯函数；跨 0° 时 `to > 360`，同角度跳过，最后一条不绕回第一条）；弧段画在格之下、不遮文字。
+- **药材图**：页面底部 `HerbGallery.vue` 只在**选中某味药后**展示该药在 PostgreSQL 里的图片（`/api/herbs/:slug/images`，可上传/删图/改图注）；未选药不展示图组。仓库静态登记 `src/data/bencao/images.ts`（`HERB_IMAGE_GROUPS`，黄芪底本作「黄耆」）与 `docs/public/bencao/images/<拼音>/` 作为底图来源与单测数据（`src/data/bencao/__tests__/images.spec.ts` 校验文件存在 + slug 在药目里）；黄芪 5 张图已入库挂在 `黄耆` 名下（图注同 `images.ts`）。点缩略图放大（← → 切换、Esc / 遮罩关闭、打开时锁 body 滚动）。
+- **本草内容框**：底部与药材图并排（桌面左右两栏 `3fr / 2fr`，≤900px 叠在下方），`HerbNote.vue`；**受控组件**（`v-model`），文本由 View 持有、点顶栏「保存」写 PostgreSQL（读库回填；不再写 localStorage），有复制与二次确认清空。
+- **侧栏搜索 + 药目目录（仅本页）**：`CompassSidebar.vue` 的 `.sidebar__scroll` 顶部常驻 `#sidebar-top-slot`（空时 `display:none`，其它罗盘页不受影响）；本页 `QiWeiShiView` 用 `<Teleport v-if="sidebarSlotReady" to="#sidebar-top-slot">` 注入 `HerbCatalogNav.vue`（`slotReady` 在 `onMounted` 检查目标存在，单测单独挂 View 时不渲染不告警）。组件只 emit `select(slug)` → `selectHerb`（幂等），当前 `slug` 高亮并自动展开所在部：
+  - **搜索框**：573 味药名 / slug / 目录药目（含括注别名，如搜「黄芪」命中「黄耆」）/ 别名模糊包含匹配；排序＝药名精确 > 前缀 > 药名包含 > 目录药目 > 别名；结果最多渲染 60 条，点结果 emit 并清空搜索回到目录。
+  - **药目目录**：按底本「部」分 34 组（573 味），标题 `卷之N · 部` 的卷号由 `TAXONOMY.juan` 反查（`herbs.json` 里 `juan` 个别条目不齐，不作准；同卷「上」在「下」前）；分组默认折叠可点开/收起。
+  - 纯函数在 `src/utils/bencao/herbCatalog.ts`（`buildCatalogGroups` / `searchHerbs` / `juanOfBu`），自检 `src/utils/bencao/__tests__/herbCatalog.spec.ts`、`src/components/bencao/__tests__/HerbCatalogNav.spec.ts`、`src/views/__tests__/QiWeiShiSidebarNav.spec.ts`。
 
 ## PR & commit conventions
 

@@ -25,7 +25,7 @@ title: 通用概念
 
 ## 象数与义理
 
-- 五行 · 生克乘侮 <span class="concept-todo">⏳ 待录入组件</span>
+- [五行 · 生克乘侮](/concepts/wuxing) —— 五季五色五味五脏五音五液的圆图与生克
 - 八卦 · 先天后天 <span class="concept-todo">⏳ 待录入组件</span>
 - [六十四卦 · 序卦](/concepts/sixty-four-gua) —— 先天序、通行序、京房八宫序
 - 十二消息卦 <span class="concept-todo">⏳ 待录入组件</span>

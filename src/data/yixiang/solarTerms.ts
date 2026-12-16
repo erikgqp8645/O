@@ -17,6 +17,30 @@
  *   秋（白露—霜降）金、冬（立冬—大寒）水。
  */
 
+/**
+ * 十二「节」—— 月建之始（其余十二个为中气）
+ *
+ * 立春起寅月、惊蛰起卯月……大雪起子月、小寒起丑月。
+ * 节气环据此分内外两圈：外圈十二节、内圈十二中气，交替排布。
+ */
+export const JIE_TERM_NAMES: ReadonlySet<string> = new Set([
+  '立春',
+  '惊蛰',
+  '清明',
+  '立夏',
+  '芒种',
+  '小暑',
+  '立秋',
+  '白露',
+  '寒露',
+  '立冬',
+  '大雪',
+  '小寒',
+])
+
+/** 是否「节」（月建之始）；否则为中气 */
+export const isJieTerm = (name: string): boolean => JIE_TERM_NAMES.has(name)
+
 export interface SolarTermInfo {
   /** 节气名 */
   name: string

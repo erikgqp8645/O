@@ -1,0 +1,1306 @@
+<script setup lang="ts">
+/**
+ * 本草 · 气味时三盘
+ *
+ * ════════════════════════════════════════════════════════════════════
+ *  三枚可选的盘：
+ *      气盘（左上）  四气 + 盘心「平」，均可多选
+ *      味盘（左下）  五味多选
+ *      时盘（右）    二十四节气 + 十二月建；点选或添加任意时间，
+ *                    所选时间在环内高亮（节气格 + 月建格 + 外缘编号针）
+ *
+ *  本页是选择页，不是实况盘：不绑 URL 时间、不起秒级时钟、不抢侧栏挂载点。
+ *  View 只持状态与编排；落位、多选、筛选计数全部在 `utils/bencao/qiweiShi`。
+ * ════════════════════════════════════════════════════════════════════
+ */
+import { computed, onMounted, ref, watch } from 'vue'
+
+import HerbCatalogNav from '@/components/bencao/HerbCatalogNav.vue'
+import HerbGallery from '@/components/bencao/HerbGallery.vue'
+import HerbNote from '@/components/bencao/HerbNote.vue'
+import QiDial from '@/components/bencao/QiDial.vue'
+import ShiDial from '@/components/bencao/ShiDial.vue'
+import WeiDial from '@/components/bencao/WeiDial.vue'
+import { useMediaQuery } from '@/composables/useMediaQuery'
+import { HERB_VIEWS } from '@/data/bencao'
+import type { HerbImageGroup } from '@/data/bencao/images'
+import {
+  ApiError,
+  deleteImage,
+  getHerb,
+  patchCaption,
+  getPasscode,
+  imageSrcOf,
+  listHerbs,
+  putHerb,
+  setPasscode,
+  timesToEntries,
+  uploadImages,
+  type HerbCatalogItem,
+  type ImageMeta,
+} from '@/utils/bencao/editorApi'
+import { SE_VALUES, XING_VALUES, ZHI_VALUES } from '@/utils/bencao/dims'
+import {
+  TIME_TAG_PRESETS,
+  buildTimeRing,
+  countHerbs,
+  describeTime,
+  monthEntryOf,
+  normalizeTag,
+  ringYearOf,
+  ringYearOfDate,
+  termEntryOf,
+  toggleQi,
+  toggleWei,
+  type QiKey,
+  type TimeEntry,
+  type WeiKey,
+} from '@/utils/bencao/qiweiShi'
+import { WUXING_COLORS, type WuxingElement } from '@/utils/wuxing'
+
+/* ─── 气 / 味 ─────────────────────────────────────────────────── */
+
+const qi = ref<QiKey[]>([])
+const wei = ref<WeiKey[]>([])
+
+const onToggleQi = (key: QiKey) => {
+  qi.value = toggleQi(qi.value, key)
+}
+const onToggleWei = (key: WeiKey) => {
+  wei.value = toggleWei(wei.value, key)
+}
+
+/** 筛选计数：同时满足已选气与味的药味数（全选 / 全不选 = 不筛选） */
+const total = HERB_VIEWS.length
+const matched = computed(() => countHerbs(HERB_VIEWS, { qi: qi.value, wei: wei.value }))
+
+const QI_ELEMENT: Readonly<Record<QiKey, WuxingElement>> = { 寒: '水', 凉: '金', 平: '土', 温: '木', 热: '火' }
+const WEI_ELEMENT: Readonly<Record<WeiKey, WuxingElement>> = { 酸: '木', 苦: '火', 甘: '土', 辛: '金', 咸: '水' }
+
+/* ─── 时 ──────────────────────────────────────────────────────── */
+
+/** 页面打开时刻：只用来定默认环年、默认输入与「今」刻度，不随秒推进 */
+const today = new Date()
+
+const entries = ref<TimeEntry[]>([])
+const focusId = ref<number | null>(null)
+let nextId = 1
+
+/** 读屏播报 */
+const status = ref('')
+
+const focusIndex = computed(() => entries.value.findIndex((e) => e.id === focusId.value))
+/** 环年 = 焦点时间的环年；没有焦点时取今日的环年 */
+const ringYear = computed(() => {
+  const f = entries.value[focusIndex.value]
+  return f ? ringYearOfDate(f.year, f.month, f.day) : ringYearOf(today)
+})
+const ring = computed(() => buildTimeRing(ringYear.value))
+const readings = computed(() => entries.value.map((e) => describeTime(ring.value, e)))
+
+function addEntry(entry: TimeEntry | null, msg: string) {
+  if (!entry) return
+  entries.value = [...entries.value, entry]
+  focusId.value = entry.id
+  status.value = msg
+}
+
+function removeEntry(id: number) {
+  entries.value = entries.value.filter((e) => e.id !== id)
+  if (focusId.value === id) focusId.value = entries.value.at(-1)?.id ?? null
+}
+
+/** 点节气格：已选则取消，未选则加入并设为焦点 */
+function onToggleTerm(termIndex: number) {
+  const hit = readings.value.findIndex(
+    (r, i) => entries.value[i]!.kind === 'term' && r.termIndex === termIndex,
+  )
+  if (hit >= 0) {
+    status.value = `已取消 ${readings.value[hit]!.termName}`
+    removeEntry(entries.value[hit]!.id)
+    return
+  }
+  addEntry(termEntryOf(ring.value, termIndex, nextId++), '已选中节气')
+}
+
+/** 点月建格：已选则取消，未选则加入并设为焦点 */
+function onToggleMonth(monthIndex: number) {
+  const hit = readings.value.findIndex(
+    (r, i) => entries.value[i]!.kind === 'month' && r.monthIndex === monthIndex,
+  )
+  if (hit >= 0) {
+    status.value = `已取消 ${readings.value[hit]!.monthName}`
+    removeEntry(entries.value[hit]!.id)
+    return
+  }
+  addEntry(monthEntryOf(ring.value, monthIndex, nextId++), '已选中月建')
+}
+
+function pick(index: number) {
+  const e = entries.value[index]
+  if (e) focusId.value = e.id
+}
+
+function clearTimes() {
+  entries.value = []
+  focusId.value = null
+  status.value = '已清空所选时间'
+}
+
+/* ─── 添加时间 ────────────────────────────────────────────────── */
+
+const pad2 = (n: number) => String(n).padStart(2, '0')
+const dateStr = ref(`${today.getFullYear()}-${pad2(today.getMonth() + 1)}-${pad2(today.getDate())}`)
+const timeStr = ref(`${pad2(today.getHours())}:${pad2(today.getMinutes())}`)
+/** 时间标签（可选）：种 / 开花 / 结果 / 采摘，也可自由输入 */
+const tagStr = ref('')
+
+function onAdd() {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr.value)
+  if (!m) return
+  const y = Number(m[1])
+  const mo = Number(m[2])
+  const d = Number(m[3])
+  const probe = new Date(y, mo - 1, d)
+  if (probe.getFullYear() !== y || probe.getMonth() !== mo - 1 || probe.getDate() !== d) {
+    status.value = '日期无效'
+    return
+  }
+  const [hh, mm] = (timeStr.value || '00:00').split(':').map(Number)
+  const hour = hh || 0
+  const minute = mm || 0
+  const tag = normalizeTag(tagStr.value)
+
+  const dup = entries.value.find(
+    (e) =>
+      e.kind === 'date' &&
+      e.year === y &&
+      e.month === mo &&
+      e.day === d &&
+      e.hour === hour &&
+      e.minute === minute,
+  )
+  if (dup) {
+    focusId.value = dup.id
+    if (tag && dup.tag !== tag) {
+      dup.tag = tag
+      tagStr.value = ''
+      status.value = `已为该时刻设置标签「${tag}」`
+    } else {
+      status.value = '该时刻已在列表中'
+    }
+    return
+  }
+  addEntry(
+    { id: nextId++, kind: 'date', year: y, month: mo, day: d, hour, minute, ...(tag ? { tag } : {}) },
+    tag ? `已添加时间（${tag}）` : '已添加时间',
+  )
+  tagStr.value = ''
+}
+
+/* ─── 编辑器：药目 · 持久化（PostgreSQL） ─────────────────────── */
+
+const catalog = ref<HerbCatalogItem[]>([])
+/** 当前编辑的药（slug）；空 = 未选（三盘选择只在内存里） */
+const slug = ref('')
+const detailName = ref('')
+/** 色 / 形 / 质 / 地（八维补全） */
+const se = ref<string[]>([])
+const xing = ref<string[]>([])
+const zhi = ref<string[]>([])
+const di = ref('')
+/** 本草内容（性情文本，HerbNote 受控绑定） */
+const noteText = ref('')
+/** 当前药的图片（服务器元数据） */
+const images = ref<ImageMeta[]>([])
+
+const saving = ref(false)
+const savedAt = ref('')
+const askPasscode = ref(false)
+const passcodeInput = ref('')
+/** 侧栏顶部插槽（#sidebar-top-slot）是否就位：单测单独挂 View 时不存在，跳过 Teleport */
+const sidebarSlotReady = ref(false)
+
+onMounted(() => {
+  sidebarSlotReady.value = !!document.getElementById('sidebar-top-slot')
+  listHerbs()
+    .then((d) => {
+      catalog.value = d.herbs
+    })
+    .catch((e) => {
+      status.value = `药目列表加载失败（${e instanceof Error ? e.message : e}），可继续选盘，保存不可用`
+    })
+})
+
+/** 药选择器：slug 或药名都能匹配 */
+const slugQuery = ref('')
+function onPickHerb() {
+  const q = slugQuery.value.trim()
+  if (!q) return
+  const hit = catalog.value.find((h) => h.slug === q || h.name === q)
+  if (!hit) {
+    status.value = `药目里没有「${q}」`
+    return
+  }
+  void selectHerb(hit.slug)
+}
+
+async function selectHerb(next: string) {
+  // 同一味药不重载：change 事件可能双发（手动 dispatch + 失焦时浏览器补发原生 change），
+  // 重跑会把两次触发之间刚点选的盘面状态用服务器值冲掉
+  if (next === slug.value && detailName.value) return
+  slug.value = next
+  slugQuery.value = next
+  try {
+    const d = await getHerb(next)
+    detailName.value = d.record.name
+    qi.value = d.record.qi as QiKey[]
+    wei.value = d.record.wei as WeiKey[]
+    se.value = d.record.se
+    xing.value = d.record.xing
+    zhi.value = d.record.zhi
+    di.value = d.record.di ?? ''
+    noteText.value = d.record.xingqing_text ?? ''
+    // 时序：按 ord 恢复（id = ord + 1），kind 原样
+    entries.value = timesToEntries(d.times).map((t) => ({
+      id: t.id,
+      kind: t.kind,
+      year: t.year,
+      month: t.month,
+      day: t.day,
+      hour: t.hour,
+      minute: t.minute,
+      ...(t.tag ? { tag: t.tag } : {}),
+    }))
+    nextId = entries.value.length + 1
+    focusId.value = entries.value.at(-1)?.id ?? null
+    images.value = d.images
+    status.value = `已加载 ${d.record.name}（${entries.value.length} 个时间 · ${d.images.length} 张图）`
+  } catch (e) {
+    slug.value = ''
+    slugQuery.value = ''
+    status.value = `加载 ${next} 失败：${e instanceof Error ? e.message : e}`
+  }
+}
+
+/* ── 保存 ─────────────────────────────────────────────────────── */
+
+function buildPayload() {
+  return {
+    name: detailName.value || slug.value,
+    qi: qi.value,
+    wei: wei.value,
+    se: se.value,
+    xing: xing.value,
+    zhi: zhi.value,
+    di: di.value.trim() || null,
+    xingqing_text: noteText.value.trim() || null,
+    // 时序整体替换：termIndex / monthIndex 用当前环上的落位
+    times: entries.value.map((e, i) => ({
+      kind: e.kind,
+      year: e.year,
+      month: e.month,
+      day: e.day,
+      hour: e.hour,
+      minute: e.minute,
+      termIndex: readings.value[i]?.termIndex ?? null,
+      monthIndex: readings.value[i]?.monthIndex ?? null,
+      tag: e.tag ?? null,
+    })),
+  }
+}
+
+async function save() {
+  if (!slug.value || saving.value) return
+  if (!getPasscode()) {
+    askPasscode.value = true
+    status.value = '请先输入编辑口令'
+    return
+  }
+  saving.value = true
+  try {
+    const r = await putHerb(slug.value, buildPayload())
+    savedAt.value = new Date(r.savedAt).toLocaleTimeString('zh-CN', { hour12: false })
+    status.value = `已保存 ${slug.value} 到数据库`
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 401) {
+      askPasscode.value = true
+      status.value = '口令不正确，请重输'
+    } else {
+      status.value = `保存失败：${e instanceof Error ? e.message : e}`
+    }
+  } finally {
+    saving.value = false
+  }
+}
+
+function confirmPasscode() {
+  if (!passcodeInput.value.trim()) return
+  setPasscode(passcodeInput.value.trim())
+  passcodeInput.value = ''
+  askPasscode.value = false
+  void save()
+}
+
+/** 本草内容防抖自动保存（3s 静止后落库） */
+let saveTimer: ReturnType<typeof setTimeout> | null = null
+watch(noteText, () => {
+  if (!slug.value || !getPasscode() || saving.value) return
+  if (saveTimer) clearTimeout(saveTimer)
+  saveTimer = setTimeout(() => void save(), 3000)
+})
+
+/* ── 色 / 形 / 质：chip 切换 ──────────────────────────────────── */
+
+/** 模板里 ref 自动解包成数组，所以按名字给三组各自的切换函数 */
+const toggleSe = (key: string) => toggleIn(se, key)
+const toggleXing = (key: string) => toggleIn(xing, key)
+const toggleZhi = (key: string) => toggleIn(zhi, key)
+function toggleIn(list: { value: string[] }, key: string) {
+  list.value = list.value.includes(key) ? list.value.filter((k) => k !== key) : [...list.value, key]
+}
+
+/* ── 图片：上传 / 删除（只对已选药开放） ─────────────────────── */
+
+async function onUploadImages(files: File[]) {
+  if (!slug.value) {
+    status.value = '先在顶栏选择一味药，再上传图片'
+    return
+  }
+  try {
+    const r = await uploadImages(slug.value, files)
+    images.value = r.images
+    status.value = `已上传 ${files.length} 张图`
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 401) {
+      askPasscode.value = true
+      status.value = '请先输入编辑口令'
+    } else {
+      status.value = `上传失败：${e instanceof Error ? e.message : e}`
+    }
+  }
+}
+
+async function onRemoveImage(_gi: number, ii: number) {
+  if (!slug.value) return
+  try {
+    await deleteImage(slug.value, ii)
+    // 服务器把后面的图前移补位，本地同步重排
+    images.value = images.value
+      .filter((im) => im.idx !== ii)
+      .map((im) => (im.idx > ii ? { ...im, idx: im.idx - 1 } : im))
+    status.value = '已删除该图'
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 401) {
+      askPasscode.value = true
+      status.value = '请先输入编辑口令'
+    } else {
+      status.value = `删除失败：${e instanceof Error ? e.message : e}`
+    }
+  }
+}
+
+/** 改图注：PATCH 落库，成功后本地同步 */
+async function onCaption(_gi: number, ii: number, caption: string) {
+  if (!slug.value) return
+  try {
+    await patchCaption(slug.value, ii, caption)
+    images.value = images.value.map((im) => (im.idx === ii ? { ...im, caption } : im))
+    status.value = '图注已更新'
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 401) {
+      askPasscode.value = true
+      status.value = '请先输入编辑口令'
+    } else {
+      status.value = `图注保存失败：${e instanceof Error ? e.message : e}`
+    }
+  }
+}
+
+/** 图组：只在选中某味药后展示该药的服务器图片（可编辑）；未选药不展示 */
+const galleryGroups = computed<readonly HerbImageGroup[]>(() => {
+  if (!slug.value) return []
+  return [
+    {
+      slug: slug.value,
+      name: detailName.value || slug.value,
+      images: images.value.map((im) => ({
+        src: imageSrcOf(slug.value, im.idx),
+        caption: im.caption || im.filename,
+        alt: im.caption || im.filename,
+      })),
+    },
+  ]
+})
+
+/* ─── 窄屏 ────────────────────────────────────────────────────── */
+
+/** 手机宽度：盘面小，字相对放大（小盘只留大字） */
+const isPhone = useMediaQuery('(max-width: 520px)')
+
+/* ─── 底部：药材图 + 本草内容 ─────────────────────────────────── */
+
+</script>
+
+<template>
+  <div class="stage">
+    <!-- 侧栏顶部：搜索药材 + 药目目录（仅本页注入；点选即回填编辑器） -->
+    <Teleport v-if="sidebarSlotReady" to="#sidebar-top-slot">
+      <HerbCatalogNav :current="slug" @select="selectHerb" />
+    </Teleport>
+
+    <header class="topbar">
+      <h1>本草 · 气味时</h1>
+      <div class="herb-picker">
+        <input
+          v-model="slugQuery"
+          list="herb-catalog"
+          :placeholder="slug ? slug : '选择一味药…'"
+          aria-label="选择药目（可输药名搜索）"
+          @change="onPickHerb"
+        />
+        <datalist id="herb-catalog">
+          <option v-for="h in catalog" :key="h.slug" :value="h.slug">{{ h.name }}</option>
+        </datalist>
+      </div>
+      <p class="count" title="同时满足已选气与味的药味数；全选或不选等于不筛选">
+        匹配 <b>{{ matched }}</b> / {{ total }} 味
+      </p>
+      <div class="save-area">
+        <template v-if="askPasscode">
+          <input
+            v-model="passcodeInput"
+            class="passcode"
+            type="password"
+            placeholder="编辑口令"
+            aria-label="编辑口令"
+            @keyup.enter="confirmPasscode"
+          />
+          <button class="save-btn" type="button" @click="confirmPasscode">口令确定</button>
+        </template>
+        <button
+          class="save-btn"
+          type="button"
+          :disabled="!slug || saving"
+          :title="slug ? '把当前药的全部编辑存入数据库' : '先选择一味药'"
+          @click="save"
+        >
+          {{ saving ? '保存中…' : '保存' }}
+        </button>
+        <span v-if="savedAt" class="saved-at">已存 {{ savedAt }}</span>
+      </div>
+    </header>
+
+    <main class="main">
+      <div class="col-left">
+        <section class="card card--small" aria-labelledby="qi-title">
+          <div class="dial">
+            <QiDial :selected="qi" :compact="isPhone" @toggle="onToggleQi" />
+          </div>
+          <div class="side">
+            <h2 id="qi-title"><b>气</b><span>四气</span></h2>
+            <p class="desc">点选四气或盘心平，均可多选。</p>
+            <div class="picked">
+              <span class="picked-label">已选</span>
+              <div v-if="qi.length" class="chips">
+                <button
+                  v-for="k in qi"
+                  :key="k"
+                  class="chip"
+                  type="button"
+                  :aria-label="`取消 ${k}`"
+                  @click="onToggleQi(k)"
+                >
+                  <i :style="{ background: WUXING_COLORS[QI_ELEMENT[k]] }"></i>{{ k }}<span aria-hidden="true">×</span>
+                </button>
+              </div>
+              <span v-else class="none">未选 · 点选扇区</span>
+            </div>
+            <button v-if="qi.length" class="link" type="button" @click="qi = []">清空</button>
+          </div>
+        </section>
+
+        <section class="card card--small" aria-labelledby="wei-title">
+          <div class="dial">
+            <WeiDial :selected="wei" :compact="isPhone" @toggle="onToggleWei" />
+          </div>
+          <div class="side">
+            <h2 id="wei-title"><b>味</b><span>五味</span></h2>
+            <p class="desc">点选五味，可多选。</p>
+            <div class="picked">
+              <span class="picked-label">已选</span>
+              <div v-if="wei.length" class="chips">
+                <button
+                  v-for="k in wei"
+                  :key="k"
+                  class="chip"
+                  type="button"
+                  :aria-label="`取消 ${k}`"
+                  @click="onToggleWei(k)"
+                >
+                  <i :style="{ background: WUXING_COLORS[WEI_ELEMENT[k]] }"></i>{{ k }}<span aria-hidden="true">×</span>
+                </button>
+              </div>
+              <span v-else class="none">未选 · 点选扇区</span>
+            </div>
+            <button v-if="wei.length" class="link" type="button" @click="wei = []">清空</button>
+          </div>
+        </section>
+        <section class="card card--dims" aria-labelledby="dims-title">
+          <h2 id="dims-title"><b>色 · 形 · 质 · 地</b><span>八维补全</span></h2>
+          <div class="dim-row">
+            <span class="dim-k">色</span>
+            <button
+              v-for="v in SE_VALUES"
+              :key="`se-${v.key}`"
+              type="button"
+              class="dim-chip"
+              :class="{ 'is-on': se.includes(v.key) }"
+              :title="v.note"
+              @click="toggleSe(v.key)"
+            >
+              {{ v.key }}
+            </button>
+          </div>
+          <div class="dim-row">
+            <span class="dim-k">形</span>
+            <button
+              v-for="v in XING_VALUES"
+              :key="`xing-${v.key}`"
+              type="button"
+              class="dim-chip"
+              :class="{ 'is-on': xing.includes(v.key) }"
+              :title="v.note"
+              @click="toggleXing(v.key)"
+            >
+              {{ v.key }}
+            </button>
+          </div>
+          <div class="dim-row">
+            <span class="dim-k">质</span>
+            <button
+              v-for="v in ZHI_VALUES"
+              :key="`zhi-${v.key}`"
+              type="button"
+              class="dim-chip"
+              :class="{ 'is-on': zhi.includes(v.key) }"
+              :title="v.note"
+              @click="toggleZhi(v.key)"
+            >
+              {{ v.key }}
+            </button>
+          </div>
+          <div class="dim-row">
+            <span class="dim-k">地</span>
+            <input
+              v-model="di"
+              class="dim-input"
+              type="text"
+              maxlength="40"
+              placeholder="道地产地（自由填写，如：山西 · 绵上）"
+              aria-label="道地产地"
+            />
+          </div>
+        </section>
+      </div>
+
+      <section class="card card--time" aria-labelledby="shi-title">
+        <div class="card-head">
+          <h2 id="shi-title"><b>时</b><span>二十四节气与月建</span></h2>
+          <p class="desc">点选节气或月建，或添加任意时间（可带标签：种、开花、结果、采摘……）；所选时间在环内高亮，相邻两条按编号顺时针高亮区间。</p>
+        </div>
+        <div class="dial">
+          <ShiDial
+            :ring="ring"
+            :readings="readings"
+            :focus="focusIndex"
+            :today="today"
+            :compact="isPhone"
+            @toggle-term="onToggleTerm"
+            @toggle-month="onToggleMonth"
+            @pick="pick"
+          />
+        </div>
+        <div class="controls">
+          <form class="add-row" @submit.prevent="onAdd">
+            <span class="label">添加时间</span>
+            <input v-model="dateStr" type="date" aria-label="日期" required />
+            <input v-model="timeStr" type="time" aria-label="时刻" />
+            <input
+              v-model="tagStr"
+              class="tag-input"
+              type="text"
+              list="time-tag-presets"
+              maxlength="8"
+              placeholder="标签（可选）"
+              aria-label="标签（可选，如种、开花、结果、采摘）"
+            />
+            <datalist id="time-tag-presets">
+              <option v-for="t in TIME_TAG_PRESETS" :key="t" :value="t" />
+            </datalist>
+            <button class="btn" type="submit">添加</button>
+            <span class="note">可添加任意日期时间，不限个数；标签可自定义</span>
+          </form>
+          <div class="picked-row">
+            <span class="picked-label">已选</span>
+            <ul v-if="entries.length" class="chips chips--time">
+              <li
+                v-for="(r, i) in readings"
+                :key="entries[i]!.id"
+                class="time-chip"
+                :class="{ 'is-focus': i === focusIndex }"
+              >
+                <button type="button" class="chip" @click="pick(i)">
+                  <span class="num">{{ i + 1 }}</span>
+                  <span v-if="r.tag" class="tag-badge">{{ r.tag }}</span>{{ r.title }}<em>{{ r.sub }}</em>
+                </button>
+                <button
+                  type="button"
+                  class="x"
+                  :aria-label="`移除 ${r.title}`"
+                  @click="removeEntry(entries[i]!.id)"
+                >
+                  ×
+                </button>
+              </li>
+            </ul>
+            <span v-else class="none">未选 · 点选环上的节气 / 月建，或在上方添加时间</span>
+            <button v-if="entries.length" class="link" type="button" @click="clearTimes">清空</button>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- 药材图 + 本草内容：选药后读写数据库；未选药不展示药材图 -->
+    <div class="gallery-wrap">
+      <div class="bottom-grid">
+        <HerbGallery
+          :groups="galleryGroups"
+          :editable="!!slug"
+          @upload="onUploadImages"
+          @remove="onRemoveImage"
+          @caption="onCaption"
+        />
+        <HerbNote
+          :slug="slug || 'none'"
+          :name="detailName || '未选药'"
+          :source-name="slug && detailName !== slug ? slug : undefined"
+          v-model="noteText"
+          :hint="savedAt ? `已保存 · ${savedAt}` : slug ? '输入 3 秒后自动保存' : '先在顶栏选择一味药，内容将存入数据库'"
+        />
+      </div>
+    </div>
+
+    <p class="sr-only" role="status" aria-live="polite">{{ status }}</p>
+  </div>
+</template>
+
+<style scoped>
+.stage {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  overflow-y: auto;
+  background: #000;
+  color: var(--ysg-paper-200, #f5efe0);
+  font-family: var(--ysg-font-sans, 'PingFang SC', sans-serif);
+}
+
+/* ── 顶栏（左上角让出「← 罗盘一览」按钮） ── */
+.topbar {
+  flex: 0 0 50px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 0 28px 0 132px;
+}
+
+.topbar h1 {
+  margin: 0;
+  font: 600 18px/1 var(--ysg-font-serif, 'Songti SC', serif);
+  color: var(--ysg-brand-glow, #c8a2e8);
+  letter-spacing: 0.1em;
+}
+
+.count {
+  margin: 0 0 0 auto;
+  font-size: 13px;
+  color: var(--ysg-purple-200, #a48bcf);
+}
+
+.count b {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--ysg-gold-300, #e5c987);
+}
+
+/* ── 药选择器与保存 ── */
+.herb-picker input {
+  width: 200px;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid rgba(200, 162, 232, 0.32);
+  border-radius: 6px;
+  background: #0d0a13;
+  color: var(--ysg-paper-200, #f5efe0);
+  font: 13px/1 var(--ysg-font-sans, 'PingFang SC', sans-serif);
+  color-scheme: dark;
+}
+
+.save-area {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.save-btn {
+  height: 30px;
+  padding: 0 18px;
+  border: 1px solid var(--ysg-gold-500, #c9a355);
+  border-radius: 6px;
+  background: var(--ysg-purple-600, #2d1b4e);
+  color: var(--ysg-gold-200, #efd9a6);
+  font: 13px/1 var(--ysg-font-sans, 'PingFang SC', sans-serif);
+  cursor: pointer;
+}
+
+.save-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.save-btn:not(:disabled):hover {
+  border-color: var(--ysg-gold-300, #e5c987);
+}
+
+.passcode {
+  width: 140px;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid rgba(229, 160, 160, 0.5);
+  border-radius: 6px;
+  background: #0d0a13;
+  color: var(--ysg-paper-200, #f5efe0);
+  font: 13px/1 var(--ysg-font-sans, 'PingFang SC', sans-serif);
+  color-scheme: dark;
+}
+
+.saved-at {
+  font-size: 12px;
+  color: var(--ysg-gold-400, #d7b872);
+  white-space: nowrap;
+}
+
+/* ── 色 / 形 / 质 / 地 ── */
+.card--dims {
+  gap: 6px;
+  padding: 10px 2px 6px;
+  border-top: 1px dashed rgba(200, 162, 232, 0.2);
+}
+
+.card--dims h2 {
+  margin: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 9px;
+  font-family: var(--ysg-font-serif, 'Songti SC', serif);
+  font-weight: 600;
+}
+
+.card--dims h2 b {
+  font-size: 18px;
+  line-height: 1;
+  color: var(--ysg-brand-glow, #c8a2e8);
+}
+
+.card--dims h2 span {
+  font-size: 12px;
+  color: var(--ysg-gold-400, #d7b872);
+  letter-spacing: 0.12em;
+}
+
+.dim-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.dim-k {
+  flex: 0 0 18px;
+  font-family: var(--ysg-font-serif, 'Songti SC', serif);
+  font-size: 14px;
+  color: #8f7bb8;
+}
+
+.dim-chip {
+  min-width: 34px;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid rgba(200, 162, 232, 0.3);
+  border-radius: 12px;
+  background: rgba(200, 162, 232, 0.06);
+  color: var(--ysg-purple-200, #a48bcf);
+  font: 13px/1 var(--ysg-font-serif, 'Songti SC', serif);
+  cursor: pointer;
+}
+
+.dim-chip.is-on {
+  border-color: var(--ysg-gold-300, #e5c987);
+  background: rgba(229, 201, 135, 0.22);
+  color: #fff3d0;
+}
+
+.dim-input {
+  flex: 1 1 180px;
+  height: 26px;
+  padding: 0 9px;
+  border: 1px solid rgba(200, 162, 232, 0.28);
+  border-radius: 6px;
+  background: #0d0a13;
+  color: var(--ysg-paper-200, #f5efe0);
+  font: 13px/1 var(--ysg-font-sans, 'PingFang SC', sans-serif);
+  color-scheme: dark;
+}
+
+/* ── 版面：左栏上气下味，右栏时盘；先占满一屏，药材图在下方滚动可见 ── */
+.main {
+  flex: 0 0 auto;
+  height: calc(100vh - 50px);
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 42fr) minmax(0, 58fr);
+  gap: 28px;
+  padding: 0 28px 18px;
+}
+
+.gallery-wrap {
+  flex: 0 0 auto;
+  padding: 8px 28px 28px;
+}
+
+.bottom-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(320px, 2fr);
+  gap: 28px;
+  align-items: start;
+}
+
+.bottom-grid > :first-child {
+  min-width: 0;
+}
+
+.col-left {
+  min-height: 0;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) minmax(0, 1fr) auto;
+  gap: 12px;
+}
+
+.card {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.card--small {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 146px;
+  gap: 18px;
+}
+
+.dial {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.dial > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.side {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 9px;
+}
+
+.side h2,
+.card-head h2 {
+  margin: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 9px;
+  font-family: var(--ysg-font-serif, 'Songti SC', serif);
+  font-weight: 600;
+}
+
+.side h2 b {
+  font-size: 30px;
+  line-height: 1;
+  color: var(--ysg-brand-glow, #c8a2e8);
+}
+
+.side h2 span {
+  font-size: 14px;
+  color: var(--ysg-gold-400, #d7b872);
+  letter-spacing: 0.12em;
+}
+
+.desc {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: var(--ysg-purple-200, #a48bcf);
+}
+
+/* ── 已选 ── */
+.picked {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.picked-label {
+  flex: 0 0 auto;
+  font-size: 12px;
+  color: #8f7bb8;
+  white-space: nowrap;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.side .chips {
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 9px;
+  border: 1px solid rgba(201, 163, 85, 0.55);
+  border-radius: 13px;
+  background: rgba(201, 163, 85, 0.12);
+  color: var(--ysg-gold-200, #efd9a6);
+  font: 13px/1 var(--ysg-font-sans, 'PingFang SC', sans-serif);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.chip i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.chip span[aria-hidden] {
+  color: #8f7bb8;
+}
+
+.chip em {
+  font-style: normal;
+  font-size: 12px;
+  color: var(--ysg-purple-200, #a48bcf);
+}
+
+.chip .num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--ysg-gold-500, #c9a355);
+  color: #0a0517;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.chip .tag-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 9px;
+  background: rgba(200, 162, 232, 0.2);
+  color: var(--ysg-purple-100, #c8b3e0);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.none {
+  font-size: 12.5px;
+  color: #7f6fa8;
+}
+
+.link {
+  flex: 0 0 auto;
+  align-self: flex-start;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ysg-purple-200, #a48bcf);
+  font: 12px/1 var(--ysg-font-sans, 'PingFang SC', sans-serif);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: rgba(164, 139, 207, 0.5);
+  cursor: pointer;
+}
+
+/* ── 时盘 ── */
+.card-head {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: baseline;
+  gap: 16px;
+  padding: 2px 0 6px;
+}
+
+.card-head h2 {
+  white-space: nowrap;
+  flex: 0 0 auto;
+  margin: 0;
+}
+
+.card-head h2 b {
+  font-size: 26px;
+  line-height: 1;
+  color: var(--ysg-brand-glow, #c8a2e8);
+}
+
+.card-head h2 span {
+  font-size: 15px;
+  color: var(--ysg-gold-400, #d7b872);
+  letter-spacing: 0.1em;
+}
+
+.card--time .dial {
+  flex: 1 1 auto;
+}
+
+.controls {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(200, 162, 232, 0.14);
+}
+
+.add-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+
+.add-row .label {
+  margin-right: 2px;
+  font-size: 13px;
+  color: var(--ysg-purple-100, #c8b3e0);
+}
+
+.add-row input {
+  height: 30px;
+  padding: 0 9px;
+  border: 1px solid rgba(200, 162, 232, 0.28);
+  border-radius: 6px;
+  background: #0d0a13;
+  color: var(--ysg-paper-200, #f5efe0);
+  font: 13px/1 var(--ysg-font-sans, 'PingFang SC', sans-serif);
+  color-scheme: dark;
+}
+
+.add-row .tag-input {
+  width: 112px;
+}
+
+.add-row .btn {
+  height: 30px;
+  padding: 0 18px;
+  border: 1px solid var(--ysg-gold-500, #c9a355);
+  border-radius: 6px;
+  background: var(--ysg-purple-600, #2d1b4e);
+  color: var(--ysg-brand-glow, #c8a2e8);
+  font: 13px/1 var(--ysg-font-sans, 'PingFang SC', sans-serif);
+  cursor: pointer;
+}
+
+.add-row .note {
+  margin-left: 6px;
+  font-size: 12px;
+  color: #7f6fa8;
+}
+
+.picked-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.picked-row .picked-label,
+.picked-row .link {
+  padding-top: 6px;
+}
+
+.picked-row .chips {
+  flex: 1 1 auto;
+  max-height: 70px;
+  overflow-y: auto;
+}
+
+.time-chip {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  max-width: 100%;
+  border: 1px solid rgba(201, 163, 85, 0.55);
+  border-radius: 13px;
+  background: rgba(201, 163, 85, 0.12);
+}
+
+.time-chip .chip {
+  border: 0;
+  background: none;
+}
+
+.time-chip .x {
+  padding: 0 9px 0 2px;
+  border: 0;
+  background: none;
+  color: #8f7bb8;
+  font: 13px/1 var(--ysg-font-sans, 'PingFang SC', sans-serif);
+  cursor: pointer;
+}
+
+.time-chip.is-focus {
+  border-color: var(--ysg-gold-300, #e5c987);
+  background: rgba(229, 201, 135, 0.24);
+}
+
+.time-chip.is-focus .chip {
+  color: #fff3d0;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* ── 窄屏：上二下一，页面内滚动 ── */
+@media (max-width: 900px) {
+  .stage {
+    overflow-y: auto;
+  }
+
+  .topbar {
+    flex: 0 0 auto;
+    padding: 12px 16px 8px 118px;
+  }
+
+  .main {
+    display: block;
+    height: auto;
+    padding: 0 16px 20px;
+  }
+
+  .gallery-wrap {
+    padding: 6px 16px 28px;
+  }
+
+  .bottom-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
+  }
+
+  .col-left {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: none;
+    gap: 14px;
+    margin-bottom: 14px;
+  }
+
+  .card--small {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .card--dims {
+    grid-column: 1 / -1;
+  }
+
+  .side {
+    flex: 0 0 auto;
+  }
+
+  .side .picked,
+  .side .chips {
+    flex-direction: row;
+    align-items: center;
+  }
+
+  .dial,
+  .card--time .dial {
+    flex: 0 0 auto;
+    width: 100%;
+    aspect-ratio: 1 / 1;
+  }
+
+  .card-head,
+  .add-row {
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+
+  .add-row .note {
+    margin-left: 0;
+  }
+
+  /* 窄屏：已选标签与清空占一行，时间条整行换行，避免标签被挤成竖排、时间条互相压住 */
+  .picked-row {
+    flex-wrap: wrap;
+    align-items: center;
+    row-gap: 6px;
+  }
+
+  .picked-row .picked-label {
+    flex: 0 0 auto;
+    padding-top: 0;
+  }
+
+  .picked-row .chips {
+    order: 3;
+    flex: 1 1 100%;
+    max-height: none;
+    overflow-y: visible;
+  }
+
+  .picked-row .link {
+    margin-left: auto;
+    padding-top: 0;
+  }
+}
+</style>

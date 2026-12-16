@@ -21,6 +21,14 @@ Compasses currently shipped:
 - **黄帝内经·五运六气盘 (huangdi-neijing)** — 《素问》七篇大论所述五运六气学说可视化：与奇门盘共用日粒度年历坐标（六轮甲子 / 24 节气 / 农历日期外层三环），内嵌主气 / 客气 / 主运 / 客运四环，中央 WuYunInfoCenter 展示年干支 · 岁运 · 司天 · 在泉 · 当令主客气与主客运 · 干支四柱。
 - **会合周期盘 (conjunction-cycles)** — 五星（水金火木土）两两会合的赤经序列可视化：以当前时间之后最近一次会合为起点，向未来窗口内的相邻会合两点连线，越远越暗；10 对行星组合各成一色，可自由勾选。外环复用赤经刻度与七曜入宿度标记，中央整片圆域作为连线画布。
 - **易象罗盘 (yixiang-luopan)** — 彩色同心环「罗盘」：周天三百六十度刻度 → 二十八宿分度（巽中起角，逆行二十四山）→ 先天六十四卦（带六爻爻画）→ 八卦 → 二十四节气 → 十二辟卦（十二消息卦，复≡冬至）→ 七十二候 → 六十甲子（纳音）→ 纳甲六十四卦（京房六日七分）→ 十二时辰 → 二十四山，共十一层同心环，当前节气 / 物候 / 值卦值爻 / 日柱逐环高亮，中央圆心为四柱 · 旬空 · 月相信息卡，环层可逐层开关（Teleport 到侧栏「视图选项」）。**各环统一锚定到同一套方位基准**（罗盘古式上南下北：正上=南·正下=北·正左=东·正右=西；子在正北、冬至与子中同轴、二分二至落在子卯午酉、十二辟卦四正卦复/大壮/姤/观亦落在子卯午酉、乾居正南、坎为水直冬至），锚点机制见 `src/utils/yixiang/rings.ts` 的 `RING_ANCHORS`，自检见 `src/utils/yixiang/__tests__/anchors.spec.ts`。盘面沿用「宣纸底 + 朱砂」配色（变量挂在 View 的 `.container` 上，不写 `:root`，不影响站内其它页面）；历法计算走 lunar-typescript，排盘口径见 `src/utils/yixiang/timeEngine.ts` 顶部注释与 `src/utils/yixiang/__tests__/timeEngine.spec.ts` 的 12 组自检。**本仓库是易象罗盘的唯一来源**：独立仓 `yixiang-luopan` 已于 2026-10-30 冻结留档，不再同步、不再维护，改口径只改本仓。
+- **卦气七十二候盘 (bencao-sancai)** — 主盘读「时」，左侧并置**五行盘**读「配属」。2026-12-12 起由「本草三才 + 卦气」双盘改为只留卦气盘，同日再把五行盘（`WuxingCircle`）并到左侧（路由 `/compass/bencao-sancai` 不变）：
+  - **五行盘（左 · 独立视口）**：五行与五脏为内圈，外十二环按中医五行归类表分两组、每组再分三小块（块内贴紧、块间留白、人体与自然之间留最大空档并加虚线分界）：人体 = 五腑 ｜ 五官 · 形体 · 其华 ｜ 五液 · 情志，自然 = 五味 · 五色 ｜ 五方 · 五季 ｜ 五音 · 五化；实线顺时针相生、虚线五角弦相克。原 `/concepts/wuxing` 的配属总表已并入盘面。**自带视口**（`interactive` 才挂手势）：滚轮以光标为锚缩放、Alt/中键拖拽平移、双击放大复位，不与卦气盘联动。
+  - **卦气盘（右 · 可交互）**：月建名（正月建寅）写在 365 刻度之外一圈，与消息卦同格，当月高亮；
+  - **由外向内**：**365 日发丝刻度**（日/五日/节气三级，按真实节气日期对齐，与回归年盘外盘面同一做法）→ 六十甲子（干支径向竖排）→ 十二消息卦（格内画六爻）→ 七十二候（候应沿半径竖排）→ 二十四节气 → 中心当令。
+  - **节气环（节 / 中气两圈交替）**：外圈十二「节」（立春、惊蛰……）、内圈十二「中气」（雨水、春分……），一格 30°、横排字落格心；中气格界恰是月建线，节圈格界落在中气角。**分格线不用整格描边**（`termDividers`），朝另一圈的一端内收 `TERM_LINE_INSET`（3 单位）—— 横排两字在盘左右两侧会沿半径外扩约 8 单位，整格描边会从字上划过。节气环字号固定 11.5、不随 `compact` 放量，理由同上（几何上限）。
+  - **口径**：径向层次照卦氣七十二候圖（候应文字见《逸周书·时训解》《礼记·月令》）；四圈严格对位：月建起于节气点（立春起寅月）、一月建=五个甲子、一节气=三候；冬至与子中同轴（正下）。
+  - **已撤**：右盘「本草三才」及寻药 / 八维面板已撤除；八维模型仅作为 `/bencao/` 的读法文档保留，无盘面承载。环层锚点声明在 `src/utils/bencao/rings.ts`（本草盘口径留档），自检在 `src/utils/bencao/__tests__/`。
+- **气味时三盘 (qiwei-shi)** — 本草「气 · 味 · 时」三枚可选的盘（选择页，不绑 URL 时间、不起秒级时钟）：左栏上气盘（四气 + 盘心「平」，均可多选）、下味盘（五味多选，不设上限；全选 = 不筛选），右栏时盘（外圈十二月建 + 内圈二十四节气 + 365 日刻度，冬至正下、正月建寅，按 `getSolarTermPositions` 真实节气日期与 `utils/bencao/rings.ts` 锚点落位）+ 添加任意时间（可带标签：种 / 开花 / 结果 / 采摘或自定义）+ 已选列表；所选时间在节气格 / 月建格高亮并在外缘出编号针，相邻两条按编号顺时针高亮区间（带尾箭头），焦点 = 最近一次点选 / 添加（可点列表切换）。纯逻辑在 `src/utils/bencao/qiweiShi.ts`，盘面组件 `src/components/bencao/{Qi,Wei,Shi}Dial.vue`，View `QiWeiShiView.vue`（路由 `/compass/qiwei-shi`）。
 
 Core libraries: **astronomy-engine** for precise solar position, **tyme4ts** for traditional calendar / ganzhi calculations. Hosting: **VitePress 1.6** (no Vue Router, no SPA entry). Compass pages live as `docs/compass/*.md` with a custom `layout: compass` that full-screen-renders `src/views/*.vue`. See §"VitePress ↔ src/ 融合关系" below.
 
@@ -49,6 +57,8 @@ The project evolved from a "one .vue component per ring" design → **data-drive
 │     FengShui24View, QiMenDunJiaView,                             │
 │     HuangDiNeiJingView                                           │
 │     ConjunctionCyclesView                                        │
+│     GuaQiHouView                                                 │
+│     QiWeiShiView                                                 │
 │     🔹 RingStack: 「圆心 → 圆环」统一分层布局容器              │
 └────────────────────────────────────┬────────────────────────┘
                                      │
@@ -272,6 +282,8 @@ BodyRingData ──► DataBodyRing ──► BodyMarker ──► PolarCanvas
 | `qimenDunJia.ts` | 奇门遁甲排局 | 阴阳遁 + 三元 + 超神接气 + 奇门置闰（冬至 0° 起序） |
 | `reverseGeocode.ts` | 逆地理编码 | 经纬度 → 行政区（观斗盘/风水盘定位反查） |
 | `bodyRing.ts` | 天体圆环工具 | 天体坐标/运动状态/箭头参数纯函数（DataBodyRing 消费） |
+| `bencao/rings.ts` | 本草两盘环层布局 | 锚点声明 + `resolveStartAngle` 反解 + 逆时针镜像锚点 |
+| `bencao/dims.ts` | 本草八维定义 | 气/色/形/质归类 + 维度元数据 |
 
 ---
 
@@ -490,6 +502,7 @@ docs/                              # VitePress 站点根
 │   ├── yisizhan/                  # 乙巳占（唐·李淳风）
 │   └── 京氏易傳/                   # 京氏易传（汉·京房）— 每卦一页，页内嵌 <SingleGuaChart>
 ├── concepts/                      # 通用概念索引（岁差 / 纳甲 / 卦气 / 世应 / 七曜 ……）
+├── bencao/                        # 本草天地人（导读 / 八维模型 / 三才讲义 / 数据来源）
 ├── dev/                           # 站内开发文档（components / astronomy-engine）
 └── compass/                       # 罗盘页 + 一览页（全部 layout: compass）
     ├── index.md                   # 罗盘一览（<HomeView />）
@@ -504,7 +517,9 @@ docs/                              # VitePress 站点根
     ├── fengshui24.md              # <FengShui24View />
     ├── qi-men-dun-jia.md          # <QiMenDunJiaView />
     ├── huangdi-neijing.md         # <HuangDiNeiJingView />
-    └── conjunction-cycles.md      # <ConjunctionCyclesView />
+    ├── conjunction-cycles.md      # <ConjunctionCyclesView />
+    ├── yixiang-luopan.md          # <YixiangLuopanView />
+    └── bencao-sancai.md           # <GuaQiHouView />（卦气七十二候盘，路由沿用旧 id）
 
 src/                               # 组件库（无 main.ts / App.vue / router）
 ├── compasses/
@@ -522,7 +537,10 @@ src/                               # 组件库（无 main.ts / App.vue / router�
 │   ├── FengShui24View.vue         # 二十四山风水盘 compass（手机端）
 │   ├── QiMenDunJiaView.vue        # 阴阳遁九局盘 compass
 │   ├── HuangDiNeiJingView.vue     # 黄帝内经·五运六气盘 compass
-│   └── ConjunctionCyclesView.vue  # 会合周期盘 compass
+│   ├── ConjunctionCyclesView.vue  # 会合周期盘 compass
+│   ├── YixiangLuopanView.vue      # 易象罗盘 compass（十一层同心环）
+│   ├── GuaQiHouView.vue           # 卦气七十二候盘 compass（左五行盘 + 右卦气盘；路由 id 仍为 bencao-sancai）
+│   └── QiWeiShiView.vue           # 气味时三盘 compass（气盘 / 味盘 / 时盘；路由 id qiwei-shi）
 ├── components/
 │   ├── base/                       # Layer 4: Base Render Layer
 │   │   ├── PolarCanvas.vue         # Base polar coordinate canvas
@@ -530,6 +548,12 @@ src/                               # 组件库（无 main.ts / App.vue / router�
 │   │   ├── PointRing.vue           # Point-oriented ring renderer (3 symbol types)
 │   │   ├── RingStack.vue           # Concentric auto-layout container
 │   │   └── BaseCenter.vue          # Center component base container
+│   ├── bencao/                      # 本草天地人 · 两盘盘面（自带 800×800 坐标，不走 RingStack）
+│   │   ├── GuaQiDial.vue            # 左盘：六十甲子 → 消息卦 → 七十二候 → 节气 → 当令
+│   │   ├── BencaoDial.vue           # 右盘：八卦 → 天地带 → 太极 → 盘心
+│   │   ├── BencaoAxisPanel.vue      # 右栏轴面板（原文证据 / 讲义 / 关联 / 筛选）
+│   │   ├── BencaoFinder.vue         # 左栏寻药（检索 / 筛选 / 气印味印调序）
+│   │   └── HerbGlyph.vue            # 药名首字徽记
 │   ├── rings/                       # Layer 3: Ring Domain Components + Data Wrappers
 │   │   │  ─── 共享（根目录，被多个 View / md 消费） ───
 │   │   ├── DataRing.vue             # Data Wrapper: RingData → CircleRing
@@ -619,7 +643,8 @@ src/                               # 组件库（无 main.ts / App.vue / router�
 │   │   ├── PolygonViz.vue          # 多边形数可视化
 │   │   ├── DivChartViz.vue         # 除法结构可视化
 │   │   ├── TripleViz.vue           # 三元结构可视化
-│   │   └── ChongViz.vue            # 重卦结构可视化
+│   │   ├── ChongViz.vue            # 重卦结构可视化
+│   │   └── WuxingCircle.vue        # 五行盘（五脏 + 人体/自然十二环 + 生克；中医五行归类表已并入盘面）
 │   └── celestial/                   # Celestial visualization
 │       ├── BodyMarker.vue          # Celestial body with halos + symbol
 │       └── PlanetSvg.vue           # Reusable per-planet SVG glyphs
@@ -630,7 +655,17 @@ src/                               # 组件库（无 main.ts / App.vue / router�
 │   ├── chineseStarCatalog.ts       # 中华星官目录
 │   ├── cities.ts                   # 城市表（定位反查/风水盘用）
 │   ├── dynasties.ts                # 朝代表（eraCalendar 消费）
+│   ├── wuxing.ts                   # 五行配属与生克单一真理源（五季/五音/五色/五味/五脏/五液）
 │   ├── worldCoastline.ts           # Natural Earth 110m 海岸线数据（WorldMapCenter 消费）
+│   ├── bencao/                     # 本草底本（573 味）
+│   │   ├── herbs.json              # 卷 / 部 / 页码 / 味性毒 / 药用部位
+│   │   ├── notes.json              # 〔气味〕原文 + 诸家之说
+│   │   ├── yuan.json               # 〔愚按〕全文（583 KB，按需 import）
+│   │   ├── appearance.json         # 色 / 形 / 质 / 地 / 时（带证据原文）
+│   │   ├── taxonomy.json           # 卷部树（三才归属）
+│   │   ├── guaqi.ts                # 七十二候 / 十二消息卦 / 六十甲子（卦气盘）
+│   │   ├── jiangyi.ts              # 沈谦益讲义逐药佐证
+│   │   └── index.ts                # 合成 HerbView + 筛选
 │   └── rings/                      # Static ring DATA
 │       ├── types.ts                # Type hierarchy (RingItem/PointItem/BodyItem)
 │       ├── index.ts                # Barrel re-export
@@ -698,7 +733,10 @@ src/                               # 组件库（无 main.ts / App.vue / router�
     ├── guaDeriveChain.ts           # 卦关系推衍链：从基准卦逐级派生目标卦序列
     ├── qimenDunJia.ts              # 奇门遁甲阴阳遁九局排局（超神/接气/正授）
     ├── reverseGeocode.ts           # 逆地理编码：经纬度 → 行政区
-    └── bodyRing.ts                 # 天体圆环工具：坐标/运动状态/箭头参数纯函数
+    ├── bodyRing.ts                 # 天体圆环工具：坐标/运动状态/箭头参数纯函数
+    └── bencao/                     # 本草三才盘口径
+        ├── rings.ts                # 两盘环层布局 + 锚点反解 + 镜像锚点
+        └── dims.ts                 # 八维定义 + 气/色/形/质归类
 ```
 
 ---
@@ -769,7 +807,7 @@ export function useUrlTime(paramName = 't') {
 
 ### 5. Sidebar 单点挂载与跨 Layout 状态桥
 
-罗盘控制面板由 `CompassLayout` 单点挂载（`<CompassSidebar>` 一份供 10 个 View 共享），不是每个 View 各自持有。这就带来一个 Vue 树的现实问题：
+罗盘控制面板由 `CompassLayout` 单点挂载（`<CompassSidebar>` 一份供全部罗盘 View 共享），不是每个 View 各自持有。这就带来一个 Vue 树的现实问题：
 
 - `<CompassSidebar>` 挂在 Layout 里，是 `<Content />`（也就是 View）的**兄弟节点**
 - View 里的 `provide()` 只向下传递，Sidebar 收不到
@@ -822,6 +860,24 @@ export function useCompassContext(): Ref<CompassContext | null> {
 - `npm run build` → `vitepress build docs` → 产物直接落在项目根 `dist/`（由 `outDir: '../dist'` 指定）
 - GitHub Actions 上传 `./dist` 到 GitHub Pages
 - 所有页面共用一个 base `/O/`
+
+### 8. 卦气七十二候盘（左并五行盘）
+
+版面为左右两盘：左 `WuxingCircle`（`flex: 1 1 52%`，自带独立视口，窄屏 ≤860px 上下叠放并隐藏图注），右卦气盘（`flex: 1 1 48%`，可缩放 / 平移）。两盘视口互不影响。卦气盘本身不走 RingStack —— `GuaQiDial` 自带 800×800 坐标系与五层环：
+
+| 项 | 口径 |
+|---|---|
+| 盘面 | 800×800 内坐标、R=380，由 `src/components/bencao/GuaQiDial.vue` 渲染；View 以 `DIAL_SCALE = 1.06`、画布 900×900 居中 |
+| 左盘 | `src/components/viz/WuxingCircle.vue`：1000×1000，节点 R=115 / 半径 37，外十二环 `155–487`（环宽 21；块内 4 / 块间 9 / 人体↔自然 20，由 `src/utils/wuxingLayout.ts` 纯函数算出并自检）；环格文字**沿切线**排（角度归一到 (−90°, 90°]，否则木/土扇区跨环互压），环界发丝圆 + 径向分隔线 + 人体·自然虚线分界与切线分组标签；格内 `<title>` 提供悬停读数。实测 1440×900：盘径 721px，字 12.3–13.0px，60 个文字多边形两两不相交 |
+| 左盘视口 | 组件内自带 `useViewport` + `useAltDragPan`（`viewBoxSize=1100`），仅 `interactive` 时启用；文档页保持静态，滚轮不劫持页面滚动 |
+| 左盘数据 | `src/data/wuxing.ts`（归类与生克单一真理源：脏/腑/官/形体/其华/液/情志/味/色/方/季/音/化）+ `src/utils/wuxing.ts` 的 `WUXING_COLORS`（配色）；自检 `src/data/__tests__/wuxing.spec.ts`（全表逐字比对）与 `src/components/viz/__tests__/WuxingCircle.spec.ts` |
+| 外盘面 | 365 日刻度按真实节气日期落位（非等分格），日 / 五日 / 节气三级；与回归年盘 `DayScaleRing` 同一手法。刻度外挂月建名（正月建寅，`MONTH_NAME_BY_ZHI`），半径 `R*1.035` |
+| 方位 | 罗盘古式上南下北；正下 = 子中 = 冬至。节气环、消息卦、甲子**同轴按格心**锚定（复卦居冬至、甲子位冬至）；月建分界落在节气点上，正月严格起于立春。`RingAnchor.mirrorBearing` 机制保留但这两环已不需要 |
+| 数据 | `guaqi.ts`（七十二候 / 十二消息卦 / 六爻 / 六十甲子）为手写结构化数据；`src/data/bencao/*.json` 为《本草述》解析产物，供 `/bencao/` 文档使用 |
+| 缩略盘 | `src/components/overview/GuaQiHouThumb.vue`，`ThumbRenderKind = 'guaqi'`；`thumbSpecs.ts` 规格与全屏盘同构，改盘面要同步改 |
+| 自检 | `src/utils/bencao/__tests__/rings.spec.ts`（锚点 / 半径 / 四圈对位）、`guaqi.spec.ts`（六爻消长 / 候序 / 甲子） |
+
+⚠️ 本草三才盘（八卦 / 天地带 / 盘心）已于 2026-12-12 撤除；`BencaoDial.vue` 等组件保留但不再挂载，不要把它们接回本页。八维模型只作为 `/bencao/` 的读法文档存在。
 
 ## Development Commands
 

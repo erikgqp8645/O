@@ -49,6 +49,11 @@ export interface AltDragPanOptions {
   zoomMax?: number
   /** 滚轮单档的乘性系数，默认 1.12（滚一格放大 12%） */
   wheelFactor?: number
+  /**
+   * 双击「复位」时是否连同平移量一起归零，默认 false（只把缩放退回 100%，盘面留在原处）。
+   * 需要「回正居中」的场景（如五行盘这类没有复位按钮的嵌入式盘）传 true。
+   */
+  resetOffsetOnDblClick?: boolean
 }
 
 export function useAltDragPan(opts: AltDragPanOptions) {
@@ -58,7 +63,8 @@ export function useAltDragPan(opts: AltDragPanOptions) {
     viewBoxSize = 1200,
     zoomMin = ZOOM_MIN,
     zoomMax = ZOOM_MAX,
-    wheelFactor = 1.12
+    wheelFactor = 1.12,
+    resetOffsetOnDblClick = false
   } = opts
 
   // 兼容层：viewport 优先，回退到旧散 ref 参数
@@ -295,7 +301,15 @@ export function useAltDragPan(opts: AltDragPanOptions) {
   const onDoubleClick = (e: Event) => {
     const ev = e as MouseEvent
     if (!zoomLevel) return
-    zoomAt(ev.clientX, ev.clientY, zoomLevel.value < 1.5 ? 2.5 : 1)
+    const resetting = zoomLevel.value >= 1.5
+    if (resetting && resetOffsetOnDblClick) {
+      // 复位要回到居中原点，否则盘面仍偏在一边
+      zoomLevel.value = 1
+      offsetX.value = 0
+      offsetY.value = 0
+      return
+    }
+    zoomAt(ev.clientX, ev.clientY, resetting ? 1 : 2.5)
   }
 
   // Alt 键按下 / 松开 → 控制 cursor 视觉反馈
