@@ -57,7 +57,6 @@ import {
   type TimeEntry,
   type WeiKey,
 } from '@/utils/bencao/qiweiShi'
-import { WUXING_COLORS, type WuxingElement } from '@/utils/wuxing'
 
 /* ─── 气 / 味 ─────────────────────────────────────────────────── */
 
@@ -74,9 +73,6 @@ const onToggleWei = (key: WeiKey) => {
 /** 筛选计数：同时满足已选气与味的药味数（全选 / 全不选 = 不筛选） */
 const total = HERB_VIEWS.length
 const matched = computed(() => countHerbs(HERB_VIEWS, { qi: qi.value, wei: wei.value }))
-
-const QI_ELEMENT: Readonly<Record<QiKey, WuxingElement>> = { 寒: '水', 凉: '金', 平: '土', 温: '木', 热: '火' }
-const WEI_ELEMENT: Readonly<Record<WeiKey, WuxingElement>> = { 酸: '木', 苦: '火', 甘: '土', 辛: '金', 咸: '水' }
 
 /* ─── 时 ──────────────────────────────────────────────────────── */
 
@@ -715,113 +711,15 @@ const isPhone = useMediaQuery('(max-width: 520px)')
 
     <main class="main">
       <div class="col-left">
-        <section class="card card--small" aria-labelledby="qi-title">
+        <section class="card card--small" aria-label="气 · 四气">
           <div class="dial">
             <QiDial :selected="qi" :compact="isPhone" @toggle="onToggleQi" />
           </div>
-          <div class="side">
-            <h2 id="qi-title"><b>气</b><span>四气</span></h2>
-            <p class="desc">点选四气或盘心平，均可多选。</p>
-            <div class="picked">
-              <span class="picked-label">已选</span>
-              <div v-if="qi.length" class="chips">
-                <button
-                  v-for="k in qi"
-                  :key="k"
-                  class="chip"
-                  type="button"
-                  :aria-label="`取消 ${k}`"
-                  @click="onToggleQi(k)"
-                >
-                  <i :style="{ background: WUXING_COLORS[QI_ELEMENT[k]] }"></i>{{ k }}<span aria-hidden="true">×</span>
-                </button>
-              </div>
-              <span v-else class="none">未选 · 点选扇区</span>
-            </div>
-            <button v-if="qi.length" class="link" type="button" @click="qi = []">清空</button>
-          </div>
         </section>
 
-        <section class="card card--small" aria-labelledby="wei-title">
+        <section class="card card--small" aria-label="味 · 五味">
           <div class="dial">
             <WeiDial :selected="wei" :compact="isPhone" @toggle="onToggleWei" />
-          </div>
-          <div class="side">
-            <h2 id="wei-title"><b>味</b><span>五味</span></h2>
-            <p class="desc">点选五味，可多选。</p>
-            <div class="picked">
-              <span class="picked-label">已选</span>
-              <div v-if="wei.length" class="chips">
-                <button
-                  v-for="k in wei"
-                  :key="k"
-                  class="chip"
-                  type="button"
-                  :aria-label="`取消 ${k}`"
-                  @click="onToggleWei(k)"
-                >
-                  <i :style="{ background: WUXING_COLORS[WEI_ELEMENT[k]] }"></i>{{ k }}<span aria-hidden="true">×</span>
-                </button>
-              </div>
-              <span v-else class="none">未选 · 点选扇区</span>
-            </div>
-            <button v-if="wei.length" class="link" type="button" @click="wei = []">清空</button>
-          </div>
-        </section>
-        <section class="card card--dims" aria-labelledby="dims-title">
-          <h2 id="dims-title"><b>色 · 形 · 质 · 地</b><span>八维补全</span></h2>
-          <div class="dim-row">
-            <span class="dim-k">色</span>
-            <button
-              v-for="v in SE_VALUES"
-              :key="`se-${v.key}`"
-              type="button"
-              class="dim-chip"
-              :class="{ 'is-on': se.includes(v.key) }"
-              :title="v.note"
-              @click="toggleSe(v.key)"
-            >
-              {{ v.key }}
-            </button>
-          </div>
-          <div class="dim-row">
-            <span class="dim-k">形</span>
-            <button
-              v-for="v in XING_VALUES"
-              :key="`xing-${v.key}`"
-              type="button"
-              class="dim-chip"
-              :class="{ 'is-on': xing.includes(v.key) }"
-              :title="v.note"
-              @click="toggleXing(v.key)"
-            >
-              {{ v.key }}
-            </button>
-          </div>
-          <div class="dim-row">
-            <span class="dim-k">质</span>
-            <button
-              v-for="v in ZHI_VALUES"
-              :key="`zhi-${v.key}`"
-              type="button"
-              class="dim-chip"
-              :class="{ 'is-on': zhi.includes(v.key) }"
-              :title="v.note"
-              @click="toggleZhi(v.key)"
-            >
-              {{ v.key }}
-            </button>
-          </div>
-          <div class="dim-row">
-            <span class="dim-k">地</span>
-            <input
-              v-model="di"
-              class="dim-input"
-              type="text"
-              maxlength="40"
-              placeholder="道地产地（自由填写，如：山西 · 绵上）"
-              aria-label="道地产地"
-            />
           </div>
         </section>
       </div>
@@ -893,7 +791,69 @@ const isPhone = useMediaQuery('(max-width: 520px)')
       </section>
     </main>
 
-    <!-- 本草内容：底部单独一块（原与药材图两栏并排，药材图已移到顶部） -->
+    <!-- 色 / 形 / 质 / 地：与 1040 容器对齐的横向一条区块（桌面一行四组，放不下自然换行） -->
+    <div class="dims-wrap">
+      <section class="card card--dims" aria-labelledby="dims-title">
+        <h2 id="dims-title"><b>色 · 形 · 质 · 地</b><span>八维补全</span></h2>
+        <div class="dims-grid">
+          <div class="dim-group">
+            <span class="dim-k">色</span>
+            <button
+              v-for="v in SE_VALUES"
+              :key="`se-${v.key}`"
+              type="button"
+              class="dim-chip"
+              :class="{ 'is-on': se.includes(v.key) }"
+              :title="v.note"
+              @click="toggleSe(v.key)"
+            >
+              {{ v.key }}
+            </button>
+          </div>
+          <div class="dim-group">
+            <span class="dim-k">形</span>
+            <button
+              v-for="v in XING_VALUES"
+              :key="`xing-${v.key}`"
+              type="button"
+              class="dim-chip"
+              :class="{ 'is-on': xing.includes(v.key) }"
+              :title="v.note"
+              @click="toggleXing(v.key)"
+            >
+              {{ v.key }}
+            </button>
+          </div>
+          <div class="dim-group">
+            <span class="dim-k">质</span>
+            <button
+              v-for="v in ZHI_VALUES"
+              :key="`zhi-${v.key}`"
+              type="button"
+              class="dim-chip"
+              :class="{ 'is-on': zhi.includes(v.key) }"
+              :title="v.note"
+              @click="toggleZhi(v.key)"
+            >
+              {{ v.key }}
+            </button>
+          </div>
+          <div class="dim-group dim-group--di">
+            <span class="dim-k">地</span>
+            <input
+              v-model="di"
+              class="dim-input"
+              type="text"
+              maxlength="40"
+              placeholder="道地产地（自由填写，如：山西 · 绵上）"
+              aria-label="道地产地"
+            />
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- 本草内容：底部单独一块 -->
     <div class="note-wrap">
       <HerbNote
         :slug="slug || 'none'"
@@ -1041,10 +1001,25 @@ const isPhone = useMediaQuery('(max-width: 520px)')
   color: #f0b4b4;
 }
 
-/* ── 色 / 形 / 质 / 地：去虚线顶边，chip 28px，统一一档边框 / 圆角 ── */
+/* ── 色 / 形 / 质 / 地：与 1040 容器对齐的横向一条区块（桌面一行四组，放不下自然换行） ── */
+.dims-wrap {
+  flex: 0 0 auto;
+  min-width: 0;
+  padding: 0 24px 16px;
+}
+
 .card--dims {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
   gap: 8px;
-  padding: 8px 2px 4px;
+  width: 100%;
+  max-width: 1040px;
+  margin: 0 auto;
+  padding: 10px 14px;
+  border: 1px solid rgba(200, 162, 232, 0.15);
+  border-radius: 12px;
+  background: rgba(10, 5, 23, 0.35);
 }
 
 .card--dims h2 {
@@ -1068,15 +1043,30 @@ const isPhone = useMediaQuery('(max-width: 520px)')
   letter-spacing: 0.12em;
 }
 
-.dim-row {
+.dims-grid {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 18px;
+  min-width: 0;
+}
+
+.dim-group {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 4px;
+  min-width: 0;
+}
+
+.dim-group--di {
+  flex: 1 1 160px;
+  min-width: 150px;
+  flex-wrap: nowrap;
 }
 
 .dim-k {
-  flex: 0 0 18px;
+  flex: 0 0 auto;
   font-family: var(--ysg-font-serif, 'Songti SC', serif);
   font-size: 14px;
   color: #9a8ab5;
@@ -1085,7 +1075,7 @@ const isPhone = useMediaQuery('(max-width: 520px)')
 .dim-chip {
   min-width: 34px;
   height: 28px;
-  padding: 0 10px;
+  padding: 0 6px;
   border: 1px solid rgba(200, 162, 232, 0.15);
   border-radius: 14px;
   background: rgba(200, 162, 232, 0.05);
@@ -1108,9 +1098,10 @@ const isPhone = useMediaQuery('(max-width: 520px)')
 }
 
 .dim-input {
-  flex: 1 1 180px;
-  height: 30px;
-  padding: 0 9px;
+  flex: 1 1 160px;
+  min-width: 120px;
+  height: 28px;
+  padding: 0 8px;
   border: 1px solid rgba(200, 162, 232, 0.15);
   border-radius: 8px;
   background: #0d0a13;
@@ -1150,7 +1141,7 @@ const isPhone = useMediaQuery('(max-width: 520px)')
 .col-left {
   min-height: 0;
   display: grid;
-  grid-template-rows: minmax(0, 1fr) minmax(0, 1fr) auto;
+  grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
   gap: 16px;
 }
 
@@ -1161,10 +1152,17 @@ const isPhone = useMediaQuery('(max-width: 520px)')
   flex-direction: column;
 }
 
+/* 气 / 味盘：去掉右侧文字栏，盘面居中独占卡片 */
 .card--small {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 146px;
-  gap: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 0;
+}
+
+.card--small .dial {
+  width: 100%;
+  height: 100%;
 }
 
 .dial {
@@ -1181,14 +1179,6 @@ const isPhone = useMediaQuery('(max-width: 520px)')
   height: 100%;
 }
 
-.side {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 9px;
-}
-
-.side h2,
 .card-head h2 {
   margin: 0;
   display: flex;
@@ -1198,18 +1188,6 @@ const isPhone = useMediaQuery('(max-width: 520px)')
   font-weight: 600;
 }
 
-.side h2 b {
-  font-size: 30px;
-  line-height: 1;
-  color: var(--ysg-brand-glow, #c8a2e8);
-}
-
-.side h2 span {
-  font-size: 14px;
-  color: var(--ysg-gold-400, #d7b872);
-  letter-spacing: 0.12em;
-}
-
 .desc {
   margin: 0;
   font-size: 12.5px;
@@ -1217,13 +1195,7 @@ const isPhone = useMediaQuery('(max-width: 520px)')
   color: var(--ysg-purple-200, #a48bcf);
 }
 
-/* ── 已选 ── */
-.picked {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
+/* ── 已选（时间列表；气 / 味盘已改由盘面高亮表达，不再有文字栏） ── */
 .picked-label {
   flex: 0 0 auto;
   font-size: 12px;
@@ -1238,11 +1210,6 @@ const isPhone = useMediaQuery('(max-width: 520px)')
   margin: 0;
   padding: 0;
   list-style: none;
-}
-
-.side .chips {
-  flex-direction: column;
-  align-items: flex-start;
 }
 
 .chip {
@@ -1500,22 +1467,9 @@ const isPhone = useMediaQuery('(max-width: 520px)')
   .card--small {
     display: flex;
     flex-direction: column;
-    gap: 6px;
-  }
-
-  .card--dims {
-    grid-column: 1 / -1;
-  }
-
-  .side {
-    flex: 0 0 auto;
-    gap: 6px;
-  }
-
-  .side .picked,
-  .side .chips {
-    flex-direction: row;
     align-items: center;
+    justify-content: center;
+    padding: 2px 0;
   }
 
   .dial,
@@ -1636,6 +1590,45 @@ const isPhone = useMediaQuery('(max-width: 520px)')
     margin-right: 12px;
     margin-left: 12px;
     padding: 2px 8px;
+  }
+
+  /* 色形质地：与 1040 容器同级边距 12px；流式紧凑排布，390 约两行 chips + 地输入 */
+  .dims-wrap {
+    padding: 0 12px 12px;
+  }
+
+  .card--dims {
+    padding: 8px;
+    gap: 6px;
+  }
+
+  .dims-grid {
+    gap: 4px 3px;
+  }
+
+  .dim-group,
+  .dim-group--di {
+    display: contents;
+  }
+
+  .dim-k {
+    font-size: 12px;
+    line-height: 1;
+  }
+
+  .dim-chip {
+    min-width: 26px;
+    height: 28px;
+    padding: 0 5px;
+    font-size: 12.5px;
+  }
+
+  .dim-input {
+    flex: 1 1 70px;
+    min-width: 60px;
+    height: 28px;
+    padding: 0 6px;
+    font-size: 12px;
   }
 }
 </style>

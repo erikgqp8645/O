@@ -592,12 +592,59 @@ describe('布局 · 药材图移到底部上方', () => {
     expect(w.get('.hg-counter').text()).toBe('01/02')
   })
 
-  it('未选药：不渲染药材图容器（本草内容仍在底部）', async () => {
+  it('未选药：不渲染中药材图容器；色形质地横向区块已不在左列中', async () => {
     vi.useFakeTimers()
     const w = await mountReady(makeFetch())
     expect(w.find('.gallery-wrap').exists()).toBe(false)
     expect(w.find('.herb-gallery').exists()).toBe(false)
     expect(w.find('.note-wrap .herb-note').exists()).toBe(true)
+    // 色形质地已移出左列，作为三盘之后、本草内容之前的一条横向区块
+    expect(w.find('.col-left .card--dims').exists()).toBe(false)
+    expect(w.find('.main .card--dims').exists()).toBe(false)
+    const wrap = w.get('.dims-wrap')
+    expect(wrap.find('.card--dims').exists()).toBe(true)
+  })
+
+  it('气 / 味盘去掉右侧文字栏（盘面独占卡片）；色形质地为 4 组横向区块，绑定不丢', async () => {
+    vi.useFakeTimers()
+    const w = await mountReady(makeFetch())
+    await pick(w, '黄耆')
+
+    // 左列只剩气盘 / 味盘两张卡片，不再有 .side / .picked 文字栏
+    const left = w.get('.main .col-left')
+    expect(left.findAll('section.card--small')).toHaveLength(2)
+    expect(left.find('.side').exists()).toBe(false)
+    expect(left.findAll('.picked')).toHaveLength(0)
+    expect(w.findAll('.side')).toHaveLength(0)
+    expect(left.findAll('.dial')).toHaveLength(2)
+
+    // 色形质地：在三盘（main）之后、本草内容（note-wrap）之前
+    const stage = w.get('.stage').element
+    const order = [...stage.children].map((el) => el.className)
+    const mainAt = order.findIndex((c) => c.includes('main'))
+    const dimsAt = order.findIndex((c) => c.includes('dims-wrap'))
+    const noteAt = order.findIndex((c) => c.includes('note-wrap'))
+    expect(dimsAt).toBeGreaterThan(mainAt)
+    expect(dimsAt).toBeLessThan(noteAt)
+    expect(w.find('.dims-wrap .card--dims').exists()).toBe(true)
+
+    // 4 组（色 / 形 / 质 / 地）；chips 与输入框的既有绑定 / 状态保留
+    const dims = w.get('.card--dims')
+    const groups = dims.findAll('.dim-group')
+    expect(groups).toHaveLength(4)
+    expect(groups.slice(0, 3).map((g) => g.findAll('.dim-chip').length)).toEqual([6, 6, 6])
+    expect(groups[3]!.find('.dim-input').exists()).toBe(true)
+    expect(dims.findAll('.dim-chip.is-on')).toHaveLength(0)
+    expect((dims.get('.dim-input').element as HTMLInputElement).value).toBe('')
+    // 点击切换仍有效（选中 / 取消）且输入绑定正常
+    const firstChip = groups[0]!.findAll('.dim-chip')[0]!
+    await firstChip.trigger('click')
+    expect(groups[0]!.findAll('.dim-chip')[0]!.classes()).toContain('is-on')
+    expect(dims.findAll('.dim-chip.is-on').map((c) => c.text())).toEqual(['青'])
+    await groups[0]!.findAll('.dim-chip')[0]!.trigger('click')
+    expect(groups[0]!.findAll('.dim-chip')[0]!.classes()).not.toContain('is-on')
+    await dims.get('.dim-input').setValue('山西 · 绵上')
+    expect((dims.get('.dim-input').element as HTMLInputElement).value).toBe('山西 · 绵上')
   })
 })
 

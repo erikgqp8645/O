@@ -84,7 +84,7 @@ describe('气味时三盘 · 气盘', () => {
     expect(selectedQi(w)).toEqual([])
   })
 
-  it('选「平」后四气格保持点亮，已选标签同时列出平与其他气', async () => {
+  it('选「平」后四气格保持点亮；气盘 / 味盘不再带右侧文字栏', async () => {
     const w = mount(QiWeiShiView)
     await qi(w, '寒').trigger('click')
     await qi(w, '凉').trigger('click')
@@ -96,11 +96,23 @@ describe('气味时三盘 · 气盘', () => {
     expect(lit(qi(w, '温'))).toBe(false)
     expect(lit(qi(w, '热'))).toBe(false)
 
-    const chips = w
-      .get('section[aria-labelledby="qi-title"]')
-      .findAll('.picked .chip')
-      .map((c) => c.text().replace('×', '').trim())
-    expect(chips).toEqual(['寒', '凉', '平'])
+    // 右侧文字栏（标题 / 说明 / 已选 chips / 清空）整体移除，选中态只由盘面表达
+    const qiSection = w.get('section[aria-label="气 · 四气"]')
+    const weiSection = w.get('section[aria-label="味 · 五味"]')
+    expect(qiSection.find('.side').exists()).toBe(false)
+    expect(weiSection.find('.side').exists()).toBe(false)
+    expect(w.find('.side').exists()).toBe(false)
+    expect(w.findAll('.side .chip')).toHaveLength(0)
+    expect(qiSection.text()).not.toContain('点选四气')
+    expect(qiSection.text()).not.toContain('未选')
+    expect(qiSection.text()).not.toContain('清空')
+    expect(weiSection.text()).not.toContain('点选五味')
+    expect(weiSection.text()).not.toContain('未选')
+    expect(w.find('.picked').exists()).toBe(false)
+
+    // 再点已选项仍可取消，功能不因去文字栏而缺失
+    await qi(w, '平').trigger('click')
+    expect(lit(qi(w, '平'))).toBe(false)
   })
 
   it('键盘 Enter / 空格同样点选', async () => {

@@ -407,9 +407,14 @@ test('新需求 · 1440 布局两列 / 1040 容器 / 比例自适应 / 大图 ·
   const img = (await pageRect(page, '.hg-main img'))!
   const rail = (await pageRect(page, '.hg-rail'))!
   const main = (await pageRect(page, '.main'))!
+  const dims = (await pageRect(page, '.card--dims'))!
   const note = (await pageRect(page, '.note-wrap'))!
   expect(gallery.top, '药材图应在三盘上方').toBeLessThan(main.top)
   expect(note.top, '本草内容应在三盘下方').toBeGreaterThan(main.bottom - 1)
+  // 色形质地：三盘之后、本草内容之前，宽度与 1040 容器（药材图）对齐
+  expect(dims.top).toBeGreaterThan(main.bottom - 1)
+  expect(dims.bottom).toBeLessThanOrEqual(note.top + 1)
+  expect(Math.abs(dims.width - gallery.width), '色形质地区块应与 1040 容器对齐').toBeLessThan(2)
 
   // 1040px 居中容器；3:2 媒体框 = 高 324 × 1.5 = 486，主图可见宽 ≥480，画面铺满框（≥85%）
   expect(gallery.width, '桌面 .herb-gallery 应限宽 1040px').toBeGreaterThan(1038)
@@ -452,7 +457,20 @@ test('新需求 · 1440 布局两列 / 1040 容器 / 比例自适应 / 大图 ·
         return { w: b.width, h: b.height, top: b.top, left: b.left }
       }),
       dimsBorderTop: cs('.card--dims', 'border-top-style'),
+      dimsBorderWidth: cs('.card--dims', 'border-top-width'),
+      dimsRadius: cs('.card--dims', 'border-radius'),
       dimChipH: cs('.dim-chip', 'height'),
+      dimGroups: [...document.querySelectorAll('.dim-group')].map((el) => {
+        const b = el.getBoundingClientRect()
+        return { top: b.top, left: b.left, w: b.width, h: b.height }
+      }),
+      dimChips: [...document.querySelectorAll('.dim-chip')].map((el) => {
+        const b = el.getBoundingClientRect()
+        return { top: b.top, left: b.left, h: b.height }
+      }),
+      dimInput: rect('.dim-input'),
+      mainSideCount: document.querySelectorAll('.main .side').length,
+      mainSmallCards: document.querySelectorAll('.main .col-left > .card--small').length,
       hintDisplay: cs('.hg-hint', 'display'),
       headingText: document.querySelector('.hg-head')?.textContent?.replace(/\s+/g, ' ').trim() ?? '',
       counterInRail: !!document.querySelector('.hg-rail .hg-counter'),
@@ -477,8 +495,20 @@ test('新需求 · 1440 布局两列 / 1040 容器 / 比例自适应 / 大图 ·
   // 桌面 2 列缩略图竖列：前两张同排、左右并排
   expect(Math.abs(styles.thumbs[0]!.top - styles.thumbs[1]!.top)).toBeLessThan(1)
   expect(styles.thumbs[1]!.left).toBeGreaterThan(styles.thumbs[0]!.left)
-  expect(styles.dimsBorderTop).toBe('none')
+  expect(styles.dimsBorderTop).toBe('solid')
+  expect(styles.dimsBorderWidth).toBe('1px')
+  expect(styles.dimsRadius).toBe('12px')
   expect(styles.dimChipH).toBe('28px')
+  // 色形质地：4 组（色 / 形 / 质 / 地）桌面同一行；18 chips + 地输入框
+  expect(styles.dimGroups).toHaveLength(4)
+  expect(styles.dimChips).toHaveLength(18)
+  expect(Math.abs(styles.dimGroups[0]!.top - styles.dimGroups[3]!.top), '桌面四组同一行').toBeLessThan(1)
+  expect(styles.dimInput.h).toBeGreaterThanOrEqual(28)
+  expect(Math.abs(styles.dimInput.top + styles.dimInput.h / 2 - (styles.dimGroups[0]!.top + styles.dimGroups[0]!.h / 2))).toBeLessThan(3)
+  expect(styles.dimChips.every((c) => Math.abs(c.h - 28) < 0.5)).toBe(true)
+  // 气 / 味两盘去掉右侧文字栏，盘面独占卡片
+  expect(styles.mainSideCount).toBe(0)
+  expect(styles.mainSmallCards).toBe(2)
   expect(styles.hintDisplay).not.toBe('none')
   expect(styles.headingText).toContain('药材图')
   expect(styles.headingText).toContain('黄耆')
@@ -686,6 +716,10 @@ for (const c of RESPONSIVE_CASES) {
         secondThumbRightOfFirst: thumbs[1]!.left > thumbs[0]!.left,
         arrowW: rect('.hg-stage-prev').w,
         delW: rect('[data-gallery-del="0"]').w,
+        dimsW: (document.querySelector('.card--dims') as HTMLElement).getBoundingClientRect().width,
+        dimChipH: cs('.dim-chip', 'height'),
+        dimChipCount: document.querySelectorAll('.dim-chip').length,
+        mainSideCount: document.querySelectorAll('.main .side').length,
       }
     })
     expect(styles.thumbs).toHaveLength(2)
@@ -700,6 +734,10 @@ for (const c of RESPONSIVE_CASES) {
     expect(styles.hintDisplay).toBe(c.hintDisplay)
     expect(styles.arrowW).toBe(40)
     expect(styles.delW).toBeGreaterThanOrEqual(28)
+    expect(Math.abs(styles.dimsW - c.container), `${c.name} 色形质地区块与容器对齐`).toBeLessThan(3)
+    expect(styles.dimChipH).toBe('28px')
+    expect(styles.dimChipCount).toBe(18)
+    expect(styles.mainSideCount).toBe(0)
 
     // 保存按钮在视口内可点（768 / 390 重点验收）
     const save = (await page.locator('.save-area > .save-btn').boundingBox())!
@@ -730,4 +768,19 @@ test('新需求 · 390×844 首屏：图区 / 图注可见，首盘不被底部�
   const handle = (await page.locator('.handle--mobile').boundingBox())!
   const qiCard = (await page.locator('.card--small').first().boundingBox())!
   expect(qiCard.y + qiCard.height, '首盘不应被底部把手遮挡').toBeLessThanOrEqual(handle.y + 1)
+
+  // 色形质地：390 紧凑排布（chips + 地输入框 ≤ 2 行），无横向溢出
+  const dimInfo = await page.evaluate(() => {
+    const top = (el: Element) => Math.round(el.getBoundingClientRect().top)
+    const chips = [...document.querySelectorAll('.dim-chip')]
+    const input = document.querySelector('.dim-input') as HTMLElement
+    const rows = new Set([...chips.map(top), top(input)])
+    const rect = (document.querySelector('.card--dims') as HTMLElement).getBoundingClientRect()
+    return { rowCount: rows.size, chipCount: chips.length, left: rect.left, right: rect.right, width: rect.width }
+  })
+  expect(dimInfo.chipCount).toBe(18)
+  expect(dimInfo.rowCount, '390 色形质地应紧凑排布在 ≤2 行内').toBeLessThanOrEqual(2)
+  expect(dimInfo.left).toBeGreaterThanOrEqual(0)
+  expect(dimInfo.right).toBeLessThanOrEqual(390)
+  expect(Math.abs(dimInfo.width - 366)).toBeLessThan(2)
 })
