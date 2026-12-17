@@ -41,6 +41,23 @@ describe('气味时三盘 · 渲染', () => {
     expect(matched(w)).toBe(HERB_VIEWS.length)
   })
 
+  it('时盘不渲染标题 / 说明行：直接从盘面开始，仍保留 aria-label 与盘面内容', () => {
+    const w = mount(QiWeiShiView)
+    const time = w.get('.card--time')
+    expect(time.find('.card-head').exists()).toBe(false)
+    expect(time.find('h2').exists()).toBe(false)
+    expect(w.find('#shi-title').exists()).toBe(false)
+    expect(time.text()).not.toContain('二十四节气与月建')
+    expect(time.text()).not.toContain('相邻两条按编号顺时针高亮区间')
+    expect(time.text()).not.toContain('可带标签')
+    expect(time.attributes('aria-label')).toContain('二十四节气与月建')
+    // 盘面与添加时间 / 已选仍完整
+    expect(time.findAll('[data-term]')).toHaveLength(24)
+    expect(time.findAll('[data-month]')).toHaveLength(12)
+    expect(time.find('form.add-row').exists()).toBe(true)
+    expect(time.find('.picked-row').exists()).toBe(true)
+  })
+
   it('节气格的提示带真实节气日期（按默认环年由历算得出，不写死年份）', () => {
     const w = mount(QiWeiShiView)
     // 默认环年 = 今日所在环年（冬至之前属上一环年），冬至格从该年冬至走到次年小寒
@@ -84,7 +101,7 @@ describe('气味时三盘 · 气盘', () => {
     expect(selectedQi(w)).toEqual([])
   })
 
-  it('选「平」后四气格保持点亮，已选标签同时列出平与其他气', async () => {
+  it('选「平」后四气格保持点亮；气盘 / 味盘不再带右侧文字栏', async () => {
     const w = mount(QiWeiShiView)
     await qi(w, '寒').trigger('click')
     await qi(w, '凉').trigger('click')
@@ -96,11 +113,23 @@ describe('气味时三盘 · 气盘', () => {
     expect(lit(qi(w, '温'))).toBe(false)
     expect(lit(qi(w, '热'))).toBe(false)
 
-    const chips = w
-      .get('section[aria-labelledby="qi-title"]')
-      .findAll('.picked .chip')
-      .map((c) => c.text().replace('×', '').trim())
-    expect(chips).toEqual(['寒', '凉', '平'])
+    // 右侧文字栏（标题 / 说明 / 已选 chips / 清空）整体移除，选中态只由盘面表达
+    const qiSection = w.get('section[aria-label="气 · 四气"]')
+    const weiSection = w.get('section[aria-label="味 · 五味"]')
+    expect(qiSection.find('.side').exists()).toBe(false)
+    expect(weiSection.find('.side').exists()).toBe(false)
+    expect(w.find('.side').exists()).toBe(false)
+    expect(w.findAll('.side .chip')).toHaveLength(0)
+    expect(qiSection.text()).not.toContain('点选四气')
+    expect(qiSection.text()).not.toContain('未选')
+    expect(qiSection.text()).not.toContain('清空')
+    expect(weiSection.text()).not.toContain('点选五味')
+    expect(weiSection.text()).not.toContain('未选')
+    expect(w.find('.picked').exists()).toBe(false)
+
+    // 再点已选项仍可取消，功能不因去文字栏而缺失
+    await qi(w, '平').trigger('click')
+    expect(lit(qi(w, '平'))).toBe(false)
   })
 
   it('键盘 Enter / 空格同样点选', async () => {

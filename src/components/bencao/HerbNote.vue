@@ -128,8 +128,8 @@ function doClear() {
   flex-direction: column;
   min-width: 0;
   padding: 0.9rem 1rem;
-  border: 1px solid rgba(200, 162, 232, 0.18);
-  border-radius: 10px;
+  border: 1px solid rgba(200, 162, 232, 0.15);
+  border-radius: 12px;
   background: rgba(10, 5, 23, 0.55);
 }
 
@@ -175,7 +175,7 @@ function doClear() {
   width: 100%;
   min-height: 180px;
   padding: 0.6rem 0.75rem;
-  border: 1px solid rgba(200, 162, 232, 0.22);
+  border: 1px solid rgba(200, 162, 232, 0.15);
   border-radius: 8px;
   background: rgba(5, 3, 7, 0.6);
   color: var(--ysg-paper-200, #f5efe0);

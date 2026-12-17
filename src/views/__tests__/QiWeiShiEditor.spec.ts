@@ -89,11 +89,13 @@ describe('编辑器 · 选药回填', () => {
     // 时：1 条，带标签
     expect(w.findAll('.time-chip')).toHaveLength(1)
     expect(w.get('.time-chip .chip').text()).toContain('采')
-    // 图：2 张（API 的图片端点）
+    // 图：2 张（API 的图片端点）；大图默认激活第一张
     expect(w.findAll('.hg-thumb')).toHaveLength(2)
     expect(w.get('[data-gallery-src]').attributes('data-gallery-src')).toBe(
       '/api/herbs/%E9%BB%84%E8%80%86/images/0',
     )
+    expect(w.get('.hg-main').attributes('data-gallery-active')).toBe('/api/herbs/%E9%BB%84%E8%80%86/images/0')
+    expect(w.get('.hg-counter').text()).toBe('01/02')
   })
 
   it('图目录里的药在图组标题里显示', async () => {
@@ -184,10 +186,16 @@ describe('编辑器 · 图片', () => {
     })
     const calls = fetchMock.mock.calls
     expect(calls.some(([p, i]) => String(p).endsWith('/images/0') && (i as RequestInit).method === 'DELETE')).toBe(true)
-    // 剩下那张（原 idx 1）补位成 0
+    // 剩下那张（原 idx 1）补位成 0；删图后位置编号前移，URL 必须换版本号打破缓存，
+    // 否则 /images/0 会命中被删那张的 300s 缓存（缩略图仍是旧图）
     expect(w.get('[data-gallery-src]').attributes('data-gallery-src')).toBe(
-      '/api/herbs/%E9%BB%84%E8%80%86/images/0',
+      '/api/herbs/%E9%BB%84%E8%80%86/images/0?v=1',
     )
+    // 大图舞台同步补位到新图（原第一张被删，激活索引仍为 0）
+    expect(w.get('.hg-main').attributes('data-gallery-active')).toBe(
+      '/api/herbs/%E9%BB%84%E8%80%86/images/0?v=1',
+    )
+    expect(w.get('.hg-counter').text()).toBe('01/01')
   })
 
   it('上传走 multipart POST', async () => {

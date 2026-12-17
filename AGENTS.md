@@ -158,7 +158,7 @@ SVG 空间角 0° = 正右、顺时针增加；方位角 bearing 0° = 正北、
 
 ## 气味时三盘 · 口径（改盘面前先读）
 
-`/compass/qiwei-shi` 是**选择页**，不绑 URL 时间、不起秒级时钟、不用 `#sidebar-view-tools`（只在侧栏顶部插槽注入本草搜索与目录，见下）：左栏上气盘、下味盘，右栏时盘 + 添加任意时间 + 已选列表；≤900px 上二下一。组件在 `src/components/bencao/{Qi,Wei,Shi}Dial.vue`，纯逻辑在 `src/utils/bencao/qiweiShi.ts`，页面自检 `src/views/__tests__/QiWeiShiView.spec.ts`、逻辑自检 `src/utils/bencao/__tests__/qiweiShi.spec.ts`。
+`/compass/qiwei-shi` 是**选择页**，不绑 URL 时间、不起秒级时钟、不用 `#sidebar-view-tools`（只在侧栏顶部插槽注入本草搜索与目录，见下）：左栏上气盘、下味盘（盘面居中独占卡片，不再带右侧「标题 / 说明 / 已选 / 清空」文字栏），右栏时盘 + 添加任意时间 + 已选列表（时盘标题 / 说明行已删，直接从盘面开始，仅保留 `aria-label`）；三盘（`main`）之后是色形质地横向区块与底部本草内容；≤900px 上二下一（气/味两盘并排、时盘在下）。桌面 `main` 居中限宽 1200px、列 `39fr / 61fr`、gap 12px，左列两盘 gap 8px、卡片去多余纵向 padding，控件间距 tighten，1440 左列与时盘视觉留白 24–40px（盘面不缩小不裁切）。组件在 `src/components/bencao/{Qi,Wei,Shi}Dial.vue`，纯逻辑在 `src/utils/bencao/qiweiShi.ts`，页面自检 `src/views/__tests__/QiWeiShiView.spec.ts`、逻辑自检 `src/utils/bencao/__tests__/qiweiShi.spec.ts`。
 
 〔持久化 · 2026-12-16 起〕本页已是**本草性情编辑器**：顶栏选药（573 味药目，`editorApi.ts` 连京东云 API）→ 回填三盘 / 色形质地 / 图 / 文；顶栏「保存」全量 PUT 到 PostgreSQL（读公开、写凭口令，口令存 sessionStorage）。API 与部署详见任务文档 `design/qiwei-editor/plan.md`；线上 <http://117.72.75.250:5400>。
 
@@ -166,16 +166,18 @@ SVG 空间角 0° = 正右、顺时针增加；方位角 bearing 0° = 正北、
 - **⚠️ change 双发**：药选择器用 `@change` 触发 `selectHerb`；`page.fill` + 手动 dispatch change 后，真实点击还会让浏览器失焦补发一次原生 change —— `selectHerb` 对同一 slug 必须幂等短路（已修，勿回退），否则刚点选的盘面状态会被服务器值冲掉。
 - **HerbNote / HerbGallery 已受控**：文本 `v-model`、图组 props 进 props；`HerbGallery` 加 `editable`（上传 / 删除只 emit，由 View 落库）。药材图归各药所有：未选药时不展示图组，选中某药才显示该药在数据库里的图片（黄芪 5 张已入库挂黄耆名下）。
 - **独立部署的 base**：构建时 `BENCAO_BASE=/ npm run build`（默认仍 `/O/` 给 GitHub Pages），产物 rsync 到 `jdy24:/opt/bencao/web/`，API 同域托管。
+- **编辑器健壮性（QA 修复）**：换药清自动保存定时器；`selectGen` 丢弃过期选药响应；保存中修改记脏并在结束后补存；401 的图注/上传/删图挂起，输对口令后按序重放再全量 PUT；删/传图后图片 URL 加 `?v=` 破缓存；选药后自动收起侧栏；错误走可见 `.notice` / `.passcode-error`（不再只 sr-only）；图注允许清空（空时回退文件名）。自检 `src/views/__tests__/QiWeiShiEditorRegression.spec.ts` 与 `e2e/bencao-editor.spec.ts`。
 
-- **气盘**：四气按四时四方落位（春温左、夏热上、秋凉右、冬寒下），盘心「平」可点选；**五格均可多选**（「平」可与四气同时选中，已选标签一并列出），再点取消；选中项按盘面位序（寒凉平温热）返回。筛选按并集；五格全选 = 不筛选（与全不选等效）。
-- **味盘**：五味与五行盘同角度（酸木 198°、苦火 270°、甘土 342°、辛金 54°、咸水 126°），多选、不设上限；**同一盘内全选 = 不筛选**（与全不选等效）。
-- **时盘**：外圈十二月建（正月建寅，节为月之始）、内圈二十四节气、最外 365 日刻度；冬至正下，月建格界 = 节气点。节气落位与刻度一律按 `getSolarTermPositions` / `getDayOfYear` 算**真实节气日期**（不用近似日期），环布局复用 `utils/bencao/rings.ts` 的锚点口径。
+- **气盘**：四气按四时四方落位（春温左、夏热上、秋凉右、冬寒下），盘心「平」可点选；**五格均可多选**（「平」可与四气同时选中），选中态只由盘面高亮（`is-on` / `aria-pressed` / 辉光）表达，再点取消；选中项按盘面位序（寒凉平温热）返回。旧右侧文字栏（标题 / 说明 / 已选 chips / 清空）已整体移除。筛选按并集；五格全选 = 不筛选（与全不选等效）。
+- **味盘**：五味与五行盘同角度（酸木 198°、苦火 270°、甘土 342°、辛金 54°、咸水 126°），多选、不设上限；同样无右侧文字栏；**同一盘内全选 = 不筛选**（与全不选等效）。
+- **色 / 形 / 质 / 地（八维补全）**：移出左列，作为三盘（`main`）之后、本草内容（`note-wrap`）之前的横向区块 `.dims-wrap > .card--dims`，与 1040 容器对齐（1px 紫边 + 12px 圆角 + 浅底）；内含 4 组 `.dim-group`（色 6 / 形 6 / 质 6 chips + 地输入框），桌面 `flex` 一行或放不下时自然换行，容器级 `dim-chip` 28px 高、圆角 14；`v-model` 与保存 payload（`se/xing/zhi/di`）不变。≤520px 边距 12px、chips 流式紧凑排布（约两行）且 320–430px 无横向溢出。
+- **时盘**：不再渲染上方标题 / 说明行（无 `.card-head` / `#shi-title`，仅 `aria-label="时 · 二十四节气与月建"`），直接从盘面开始；容器无内边距，`.controls` 收紧（padding-top 6px、gap 8px），SVG 不缩小不裁切。外圈十二月建（正月建寅，节为月之始）、内圈二十四节气、最外 365 日刻度；冬至正下，月建格界 = 节气点。节气落位与刻度一律按 `getSolarTermPositions` / `getDayOfYear` 算**真实节气日期**（不用近似日期），环布局复用 `utils/bencao/rings.ts` 的锚点口径。
 - **环年与跨年**：环年 = 焦点时间所在环年（冬至之前属上一环年），无焦点时取今日环年；跨年时间按回归月日落位（取落在该时间真实节气格里的那个同月同日），年份只用于算该日的真实节气与月建。
 - **所选时间**：可点节气格 / 月建格，也可添加任意日期时刻、不限个数、可删除；所有已选时间在环上同时高亮（节气格 + 月建格 + 外缘编号针），焦点 = 最近一次点选 / 添加，点列表任意一条可切换焦点。
 - **标签**：添加时间时可带一个标签（`tag`，常用预设 `TIME_TAG_PRESETS`：种 / 开花 / 结果 / 采摘，也可自由输入，`normalizeTag` 去空白、限 8 字）；列表 chip、盘心读数、针提示、**盘外编号针旁**都显示标签；盘外标签沿半径排（文字方向与轴心对齐，左侧半盘翻转 180° 保持正立可读；盘外最长 3 字，超长取前 2 字 + 省略号，完整标签在针提示与列表里）；同一时刻重复添加时，新标签覆盖旧标签。
 - **顺时针高亮区间**：相邻两条（按列表顺序 ①→②、②→③……）在环上顺时针连一段半透明金弧并带尾箭头（`spanArcs` 纯函数；跨 0° 时 `to > 360`，同角度跳过，最后一条不绕回第一条）；弧段画在格之下、不遮文字。
-- **药材图**：页面底部 `HerbGallery.vue` 只在**选中某味药后**展示该药在 PostgreSQL 里的图片（`/api/herbs/:slug/images`，可上传/删图/改图注）；未选药不展示图组。仓库静态登记 `src/data/bencao/images.ts`（`HERB_IMAGE_GROUPS`，黄芪底本作「黄耆」）与 `docs/public/bencao/images/<拼音>/` 作为底图来源与单测数据（`src/data/bencao/__tests__/images.spec.ts` 校验文件存在 + slug 在药目里）；黄芪 5 张图已入库挂在 `黄耆` 名下（图注同 `images.ts`）。点缩略图放大（← → 切换、Esc / 遮罩关闭、打开时锁 body 滚动）。
-- **本草内容框**：底部与药材图并排（桌面左右两栏 `3fr / 2fr`，≤900px 叠在下方），`HerbNote.vue`；**受控组件**（`v-model`），文本由 View 持有、点顶栏「保存」写 PostgreSQL（读库回填；不再写 localStorage），有复制与二次确认清空。
+- **药材图（页面内容顶部 · 大图轮播）**：选药后展示该药在 PostgreSQL 里的图片（`/api/herbs/:slug/images`，可上传/删图/改图注）；未选药不展示图组。`HerbGallery.vue` 在**顶栏 / 状态条之后、三盘之前**：内容居中限宽 `min(1040px, 100vw - 48px)`（≤520px 为 `100vw - 24px`），黑底不整宽描边。桌面 ≥900px 两列：左媒体框 + 右信息栏 232px（计数胶囊 `01/05`、图注 / 唯一输入框、2 列缩略图竖列 96×68 gap 8，最多 6 张可见 / 多余栏内滚动）；≤899px 上下布局，缩略图改底部横条（768 为 80×56，≤520 为 64×48 横滑）。媒体框高桌面 `clamp(260px,36vh,380px)`、≤899px `clamp(200px,32vh,280px)`、≤520px `min(62vw,250px)`，宽 = 高 × 原图比例、上限 720px；图片 onload 后按 `naturalWidth/Height` 写 `--hg-ar`（未加载 / jsdom 按 4:3 兜底），框随图比例、基本消除两侧死黑；仅媒体框保留 1px 紫边 + 12px 圆角。箭头 40px 圆钮叠框内左右 8px，计数胶囊 11px（桌面在信息栏顶、窄屏叠框左上），删除按钮 28px 热区（`pointer: coarse` 扩到 44px）；点大图开原有放大层（Teleport body，← → 切换、Esc / 遮罩关闭、打开时锁 body 滚动）。同组多图时约 4.5s 自动轮动；悬停舞台 / 焦点在舞台内、放大层打开、`prefers-reduced-motion: reduce` 时暂停，手动切图后重置计时，单张不轮动，卸载清理定时器。图注只显示一份（editable 时当前图输入框，单行截断 60 字、聚焦显下划线，清空即 emit `''`，空图注用文件名 / 占位兜底）；editable 时每张缩略图带删除按钮（`data-gallery-del="ii"`），删掉当前激活图后激活索引收敛到合法范围（删末尾取新末张，删空回 0）。仓库静态登记 `src/data/bencao/images.ts`（`HERB_IMAGE_GROUPS`，黄芪底本作「黄耆」）与 `docs/public/bencao/images/<拼音>/` 作为底图来源与单测数据（`src/data/bencao/__tests__/images.spec.ts` 校验文件存在 + slug 在药目里）；黄芪 5 张图已入库挂在 `黄耆` 名下（图注同 `images.ts`）。
+- **本草内容框**：页面底部单独一块（已不再与药材图并排），`HerbNote.vue`；**受控组件**（`v-model`），文本由 View 持有、点顶栏「保存」写 PostgreSQL（读库回填；不再写 localStorage），有复制与二次确认清空。
 - **侧栏搜索 + 药目目录（仅本页）**：`CompassSidebar.vue` 的 `.sidebar__scroll` 顶部常驻 `#sidebar-top-slot`（空时 `display:none`，其它罗盘页不受影响）；本页 `QiWeiShiView` 用 `<Teleport v-if="sidebarSlotReady" to="#sidebar-top-slot">` 注入 `HerbCatalogNav.vue`（`slotReady` 在 `onMounted` 检查目标存在，单测单独挂 View 时不渲染不告警）。组件只 emit `select(slug)` → `selectHerb`（幂等），当前 `slug` 高亮并自动展开所在部：
   - **搜索框**：573 味药名 / slug / 目录药目（含括注别名，如搜「黄芪」命中「黄耆」）/ 别名模糊包含匹配；排序＝药名精确 > 前缀 > 药名包含 > 目录药目 > 别名；结果最多渲染 60 条，点结果 emit 并清空搜索回到目录。
   - **药目目录**：按底本「部」分 34 组（573 味），标题 `卷之N · 部` 的卷号由 `TAXONOMY.juan` 反查（`herbs.json` 里 `juan` 个别条目不齐，不作准；同卷「上」在「下」前）；分组默认折叠可点开/收起。
