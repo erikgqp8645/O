@@ -41,6 +41,23 @@ describe('气味时三盘 · 渲染', () => {
     expect(matched(w)).toBe(HERB_VIEWS.length)
   })
 
+  it('时盘不渲染标题 / 说明行：直接从盘面开始，仍保留 aria-label 与盘面内容', () => {
+    const w = mount(QiWeiShiView)
+    const time = w.get('.card--time')
+    expect(time.find('.card-head').exists()).toBe(false)
+    expect(time.find('h2').exists()).toBe(false)
+    expect(w.find('#shi-title').exists()).toBe(false)
+    expect(time.text()).not.toContain('二十四节气与月建')
+    expect(time.text()).not.toContain('相邻两条按编号顺时针高亮区间')
+    expect(time.text()).not.toContain('可带标签')
+    expect(time.attributes('aria-label')).toContain('二十四节气与月建')
+    // 盘面与添加时间 / 已选仍完整
+    expect(time.findAll('[data-term]')).toHaveLength(24)
+    expect(time.findAll('[data-month]')).toHaveLength(12)
+    expect(time.find('form.add-row').exists()).toBe(true)
+    expect(time.find('.picked-row').exists()).toBe(true)
+  })
+
   it('节气格的提示带真实节气日期（按默认环年由历算得出，不写死年份）', () => {
     const w = mount(QiWeiShiView)
     // 默认环年 = 今日所在环年（冬至之前属上一环年），冬至格从该年冬至走到次年小寒

@@ -388,6 +388,28 @@ function pageRect(page: Page, selector: string) {
   }, selector)
 }
 
+/** 量 SVG 内真实绘制元素的联合包围盒（屏幕坐标）：用来比较盘与盘之间的视觉留白 */
+function paintedExtent(page: Page, selector: string) {
+  return page.evaluate((sel) => {
+    let left = Infinity
+    let right = -Infinity
+    let top = Infinity
+    let bottom = -Infinity
+    for (const svg of document.querySelectorAll<SVGSVGElement>(sel)) {
+      for (const el of svg.querySelectorAll('path, circle, text, line, rect, polygon')) {
+        if (el.closest('defs')) continue
+        const b = el.getBoundingClientRect()
+        if (b.width === 0 && b.height === 0) continue
+        left = Math.min(left, b.left)
+        right = Math.max(right, b.right)
+        top = Math.min(top, b.top)
+        bottom = Math.max(bottom, b.bottom)
+      }
+    }
+    return { left, right, top, bottom, width: right - left, height: bottom - top }
+  }, selector)
+}
+
 test('新需求 · 1440 布局两列 / 1040 容器 / 比例自适应 / 大图 · 缩略图 · 图注 · 删除联动', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.emulateMedia({ reducedMotion: 'reduce' }) // 关掉自动轮播，保证交互断言确定性
@@ -518,6 +540,41 @@ test('新需求 · 1440 布局两列 / 1040 容器 / 比例自适应 / 大图 ·
   const qiDial = (await pageRect(page, '.card--small .dial svg'))!
   expect(qiDial.top).toBeGreaterThanOrEqual(0)
   expect(qiDial.top + qiDial.height, '1440×900 首屏应能看到气盘主体').toBeLessThanOrEqual(900)
+
+  // 时盘：标题 / 说明行已删，直接从盘面开始（控件仍在）；盘面不缩小不裁切
+  await expect(page.locator('.card--time .card-head')).toHaveCount(0)
+  await expect(page.locator('#shi-title')).toHaveCount(0)
+  await expect(page.locator('.card--time')).toHaveAttribute('aria-label', /二十四节气与月建/)
+  const timeText = await page.locator('.card--time').innerText()
+  expect(timeText).not.toContain('二十四节气与月建')
+  expect(timeText).not.toContain('相邻两条按编号顺时针高亮区间')
+  expect(timeText).not.toContain('可带标签')
+  await expect(page.locator('.card--time [data-term]')).toHaveCount(24)
+  const leftExtent = await paintedExtent(page, '.col-left .dial svg')
+  const timeExtent = await paintedExtent(page, '.card--time .dial svg')
+  const visualGap = timeExtent.left - leftExtent.right
+  expect(visualGap, `1440 左列与时盘视觉留白应在 24–40px（实测 ${visualGap.toFixed(1)}）`).toBeGreaterThanOrEqual(24)
+  expect(visualGap, `1440 左列与时盘视觉留白应在 24–40px（实测 ${visualGap.toFixed(1)}）`).toBeLessThanOrEqual(40)
+  const timeSvgBox = (await pageRect(page, '.card--time .dial svg'))!
+  expect(timeSvgBox.width, '时盘 SVG 不缩小').toBeGreaterThan(650)
+  expect(timeSvgBox.height, '时盘 SVG 不缩小').toBeGreaterThan(700)
+  expect(timeExtent.width, '时盘主体保持大尺寸').toBeGreaterThan(560)
+  expect(timeExtent.left).toBeGreaterThanOrEqual(timeSvgBox.left - 1)
+  expect(timeExtent.right).toBeLessThanOrEqual(timeSvgBox.right + 1)
+  expect(timeExtent.left).toBeGreaterThanOrEqual(0)
+  expect(timeExtent.right).toBeLessThanOrEqual(1440)
+
+  // 气 / 味盘右侧扇区仍可点选（时盘向左收不遮挡左列交互）
+  const qiCool = page.locator('[data-qi="凉"]')
+  await qiCool.click()
+  await expect(qiCool).toHaveAttribute('aria-pressed', 'true')
+  await qiCool.click()
+  await expect(qiCool).toHaveAttribute('aria-pressed', 'false')
+  const weiPungent = page.locator('[data-wei="辛"]')
+  await weiPungent.click()
+  await expect(weiPungent).toHaveAttribute('aria-pressed', 'true')
+  await weiPungent.click()
+  await expect(weiPungent).toHaveAttribute('aria-pressed', 'false')
 
   // 大图默认激活第一张，计数 01/02
   await expect(page.locator('.hg-main')).toHaveAttribute('data-gallery-active', /images\/0$/)
@@ -720,6 +777,9 @@ for (const c of RESPONSIVE_CASES) {
         dimChipH: cs('.dim-chip', 'height'),
         dimChipCount: document.querySelectorAll('.dim-chip').length,
         mainSideCount: document.querySelectorAll('.main .side').length,
+        timeHeaderCount: document.querySelectorAll('.card--time .card-head').length,
+        timeTitleCount: document.querySelectorAll('#shi-title').length,
+        timeSvg: rect('.card--time .dial svg'),
       }
     })
     expect(styles.thumbs).toHaveLength(2)
@@ -738,6 +798,11 @@ for (const c of RESPONSIVE_CASES) {
     expect(styles.dimChipH).toBe('28px')
     expect(styles.dimChipCount).toBe(18)
     expect(styles.mainSideCount).toBe(0)
+    expect(styles.timeHeaderCount).toBe(0)
+    expect(styles.timeTitleCount).toBe(0)
+    expect(styles.timeSvg.left).toBeGreaterThanOrEqual(0)
+    expect(styles.timeSvg.left + styles.timeSvg.w).toBeLessThanOrEqual(c.width)
+    expect(styles.timeSvg.w, '时盘 SVG 不被裁切').toBeGreaterThan(100)
 
     // 保存按钮在视口内可点（768 / 390 重点验收）
     const save = (await page.locator('.save-area > .save-btn').boundingBox())!

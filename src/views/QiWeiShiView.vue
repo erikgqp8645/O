@@ -724,11 +724,8 @@ const isPhone = useMediaQuery('(max-width: 520px)')
         </section>
       </div>
 
-      <section class="card card--time" aria-labelledby="shi-title">
-        <div class="card-head">
-          <h2 id="shi-title"><b>时</b><span>二十四节气与月建</span></h2>
-          <p class="desc">点选节气或月建，或添加任意时间（可带标签：种、开花、结果、采摘……）；所选时间在环内高亮，相邻两条按编号顺时针高亮区间。</p>
-        </div>
+      <!-- 时盘：页面上不再保留标题 / 说明行，直接从盘面开始（读屏用 aria-label） -->
+      <section class="card card--time" aria-label="时 · 二十四节气与月建">
         <div class="dial">
           <ShiDial
             :ring="ring"
@@ -1110,14 +1107,17 @@ const isPhone = useMediaQuery('(max-width: 520px)')
   color-scheme: dark;
 }
 
-/* ── 版面：顶部居中限宽药材图（轮播），下方三盘，底部本草内容 ── */
+/* ── 版面：顶部居中限宽药材图（轮播），下方三盘，底部本草内容；中部收紧、整体居中 ── */
 .main {
   flex: 0 0 auto;
+  width: 100%;
+  max-width: 1200px;
+  margin: 0 auto;
   height: calc(100vh - 56px);
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(0, 42fr) minmax(0, 58fr);
-  gap: 16px;
+  grid-template-columns: minmax(0, 39fr) minmax(0, 61fr);
+  gap: 12px;
   padding: 0 24px 16px;
 }
 
@@ -1142,7 +1142,7 @@ const isPhone = useMediaQuery('(max-width: 520px)')
   min-height: 0;
   display: grid;
   grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 16px;
+  gap: 8px;
 }
 
 .card {
@@ -1152,12 +1152,12 @@ const isPhone = useMediaQuery('(max-width: 520px)')
   flex-direction: column;
 }
 
-/* 气 / 味盘：去掉右侧文字栏，盘面居中独占卡片 */
+/* 气 / 味盘：去掉右侧文字栏，盘面居中独占卡片（纵向不留多余 padding） */
 .card--small {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 4px 0;
+  padding: 0;
 }
 
 .card--small .dial {
@@ -1177,22 +1177,6 @@ const isPhone = useMediaQuery('(max-width: 520px)')
   display: block;
   width: 100%;
   height: 100%;
-}
-
-.card-head h2 {
-  margin: 0;
-  display: flex;
-  align-items: baseline;
-  gap: 9px;
-  font-family: var(--ysg-font-serif, 'Songti SC', serif);
-  font-weight: 600;
-}
-
-.desc {
-  margin: 0;
-  font-size: 12.5px;
-  line-height: 1.65;
-  color: var(--ysg-purple-200, #a48bcf);
 }
 
 /* ── 已选（时间列表；气 / 味盘已改由盘面高亮表达，不再有文字栏） ── */
@@ -1288,43 +1272,30 @@ const isPhone = useMediaQuery('(max-width: 520px)')
   cursor: pointer;
 }
 
-/* ── 时盘 ── */
-.card-head {
-  flex: 0 0 auto;
-  display: flex;
-  align-items: baseline;
-  gap: 16px;
-  padding: 2px 0 6px;
-}
-
-.card-head h2 {
-  white-space: nowrap;
-  flex: 0 0 auto;
-  margin: 0;
-}
-
-.card-head h2 b {
-  font-size: 26px;
-  line-height: 1;
-  color: var(--ysg-brand-glow, #c8a2e8);
-}
-
-.card-head h2 span {
-  font-size: 15px;
-  color: var(--ysg-gold-400, #d7b872);
-  letter-spacing: 0.1em;
+/* ── 时盘（无标题 / 说明行，直接盘面；列内边距收紧） ── */
+.card--time {
+  padding: 0;
 }
 
 .card--time .dial {
   flex: 1 1 auto;
 }
 
+/*
+ * 时盘 SVG 自身 viewBox 四周有留白；桌面将其向左收一点（不改尺寸），
+ * 让左列盘面与时盘盘面的视觉间距落在 24–40px，不再出现中部空带。
+ * ≤900px 上下布局恢复居中（transform: none）。
+ */
+.card--time .dial > svg {
+  transform: translateX(clamp(-55px, -3.8vw, -20px));
+}
+
 .controls {
   flex: 0 0 auto;
   display: flex;
   flex-direction: column;
-  gap: 9px;
-  padding-top: 8px;
+  gap: 8px;
+  padding-top: 6px;
   border-top: 1px solid rgba(200, 162, 232, 0.14);
 }
 
@@ -1460,7 +1431,7 @@ const isPhone = useMediaQuery('(max-width: 520px)')
   .col-left {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     grid-template-rows: none;
-    gap: 12px;
+    gap: 10px;
     margin-bottom: 12px;
   }
 
@@ -1469,7 +1440,7 @@ const isPhone = useMediaQuery('(max-width: 520px)')
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    padding: 2px 0;
+    padding: 0;
   }
 
   .dial,
@@ -1479,7 +1450,10 @@ const isPhone = useMediaQuery('(max-width: 520px)')
     aspect-ratio: 1 / 1;
   }
 
-  .card-head,
+  .card--time .dial > svg {
+    transform: none;
+  }
+
   .add-row {
     flex-wrap: wrap;
     row-gap: 4px;
@@ -1579,11 +1553,6 @@ const isPhone = useMediaQuery('(max-width: 520px)')
 
   .main {
     padding: 0 12px 12px;
-  }
-
-  .desc {
-    font-size: 12px;
-    line-height: 1.5;
   }
 
   .notice:not(.is-empty) {

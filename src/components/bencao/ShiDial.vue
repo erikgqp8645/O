@@ -375,6 +375,16 @@ const center = computed(() => {
 </template>
 
 <style scoped>
+/* 根 SVG 不拦截空白区的指针（桌面时盘向左收时会盖到左列透明边）；只让可点选格 / 编号针接收点击 */
+.shi-dial {
+  pointer-events: none;
+}
+
+.shi-dial .cell,
+.shi-dial .pin {
+  pointer-events: auto;
+}
+
 .shi-dial text {
   font-family: var(--ysg-font-serif);
   pointer-events: none;
