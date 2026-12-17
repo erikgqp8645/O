@@ -233,11 +233,11 @@ describe('回归 1 · 自动保存定时器不跨药', () => {
     // 防抖窗口内（2.8s < 3s）换药
     await vi.advanceTimersByTimeAsync(2800)
     await pick(w, '甘草')
+    expect(noticeOf(w)).toContain('已加载 甘草')
 
     await vi.advanceTimersByTimeAsync(5000)
     expect(puts, '换药后旧定时器必须被清掉，不能产生任何 PUT').toHaveLength(0)
     expect(noteOf(w)).toBe('甘草内容')
-    expect(noticeOf(w)).toContain('已加载 甘草')
 
     // 定时器本身没坏：在甘草上继续输入仍会自动保存，且写的是甘草
     await w.get('.hn-textarea').setValue('甘草新文')
@@ -270,11 +270,13 @@ describe('回归 1 · 自动保存定时器不跨药', () => {
     expect(puts[0]!.slug, 'PUT 必须落在发起时的药上').toBe('黄耆')
     expect(puts[0]!.body.xingqing_text).toBe('井泉水的内容')
     expect(noteOf(w)).toBe('甘草内容')
+    expect(noticeOf(w)).toContain('已保存 黄耆')
 
     // 换药后不再有自动保存把旧表单写进甘草
     await vi.advanceTimersByTimeAsync(5000)
     expect(puts).toHaveLength(1)
-    expect(noticeOf(w)).toContain('已保存 黄耆')
+    // 成功提示 3s 后自动隐（上方已校验过 '已保存 黄耆'）
+    expect(noticeOf(w)).toBe('')
   })
 })
 
@@ -479,6 +481,24 @@ describe('回归 6 · 错误看得见', () => {
     expect(noticeOf(w)).toContain('图注保存失败')
     expect(noticeOf(w)).toContain('服务器开小差')
   })
+
+  it('成功 / 信息状态 3s 自动隐，错误状态保留可见', async () => {
+    vi.useFakeTimers()
+    const w = await mountReady(makeFetch())
+    await pick(w, '黄耆')
+    expect(noticeOf(w)).toContain('已加载 黄耆')
+    await vi.advanceTimersByTimeAsync(2999)
+    expect(noticeOf(w)).toContain('已加载 黄耆')
+    await vi.advanceTimersByTimeAsync(1)
+    expect(noticeOf(w), '信息类状态 3s 后应自动隐').toBe('')
+
+    // 错误状态：超过 3s 仍保留
+    await clickBtn(w, '保存')
+    await flush()
+    expect(noticeOf(w)).toContain('请先输入编辑口令')
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(noticeOf(w), '错误状态不能自动消失').toContain('请先输入编辑口令')
+  })
 })
 
 /* ── 4 · 删首图后缩略图仍是旧图 ───────────────────────────────── */
@@ -569,7 +589,7 @@ describe('布局 · 药材图移到底部上方', () => {
     // 大图默认激活第一张：缩略图两张，大图是第一张（a.png）
     expect(w.findAll('.hg-thumb')).toHaveLength(2)
     expect(activeMain(w).attributes('data-gallery-active')).toContain('/images/0')
-    expect(w.get('.hg-counter').text()).toBe('1 / 2')
+    expect(w.get('.hg-counter').text()).toBe('01/02')
   })
 
   it('未选药：不渲染药材图容器（本草内容仍在底部）', async () => {

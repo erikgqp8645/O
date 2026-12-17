@@ -58,6 +58,14 @@ async function advance(ms: number) {
   await nextTick()
 }
 
+/** 模拟真实图片加载：给当前大图设 naturalWidth/Height 并触发 load，改写 --hg-ar */
+async function loadNaturalSize(w: VueWrapper, width: number, height: number) {
+  const img = w.get('.hg-main img').element as HTMLImageElement
+  Object.defineProperty(img, 'naturalWidth', { value: width, configurable: true })
+  Object.defineProperty(img, 'naturalHeight', { value: height, configurable: true })
+  await w.get('.hg-main img').trigger('load')
+}
+
 function stubMatchMedia(matches: boolean) {
   vi.stubGlobal(
     'matchMedia',
@@ -93,7 +101,7 @@ describe('HerbGallery · 大图舞台与缩略图条', () => {
     const w = mountGallery()
     expect(activeImgSrc(w)).toContain('/bencao/images/a.png')
     expect(activeRaw(w)).toBe('/bencao/images/a.png')
-    expect(counter(w)).toBe('1 / 3')
+    expect(counter(w)).toBe('01/03')
     expect(activeThumbIndexes(w)).toEqual([0])
 
     const thumbs = w.findAll('.hg-thumb')
@@ -134,11 +142,86 @@ describe('HerbGallery · 大图舞台与缩略图条', () => {
     expect(w.emitted('upload')?.[0]?.[0]).toEqual([file])
   })
 
-  it('单张图：不显示上一张 / 下一张按钮，计数 1 / 1', () => {
+  it('单张图：不显示上一张 / 下一张按钮，计数 01/01', () => {
     const w = mountGallery({ groups: ONE_IMAGE })
-    expect(counter(w)).toBe('1 / 1')
+    expect(counter(w)).toBe('01/01')
     expect(w.find('.hg-stage-prev').exists()).toBe(false)
     expect(w.find('.hg-stage-next').exists()).toBe(false)
+  })
+
+  it('标题合并一行「图 药材图 · 测试药 3 张」；桌面结构：左舞台 + 右信息栏（计数 / 图注 / 缩略图竖列）', () => {
+    const w = mountGallery()
+    const head = w.get('.hg-head')
+    expect(head.text()).toContain('图')
+    expect(head.text()).toContain('药材图')
+    expect(head.text()).toContain('测试药')
+    expect(head.text()).toContain('3 张')
+    expect(head.find('.hg-name').exists()).toBe(true)
+    expect(head.find('.hg-hint').exists()).toBe(true)
+    expect(w.findAll('.hg-name'), '单组时药名只在标题行出现一次').toHaveLength(1)
+
+    const body = w.get('.hg-body')
+    expect(body.find('.hg-stage').exists()).toBe(true)
+    const rail = w.get('.hg-rail')
+    expect(rail.find('.hg-counter').text()).toBe('01/03')
+    expect(rail.find('.hg-cap').text()).toBe('第一张')
+    expect(rail.findAll('.hg-thumb')).toHaveLength(3)
+    // 桌面计数在信息栏顶部，不是叠在舞台上
+    expect(w.find('.hg-stage .hg-counter').exists()).toBe(false)
+  })
+
+  it('窄屏（≤899px）计数胶囊叠在媒体框左上角（不在信息栏）', async () => {
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn((query: string) => ({
+        matches: query.includes('899px'),
+        media: query,
+        onchange: null,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      })),
+    )
+    const w = mountGallery()
+    await nextTick()
+    expect(w.find('.hg-stage .hg-counter').exists()).toBe(true)
+    expect(w.find('.hg-rail .hg-counter').exists()).toBe(false)
+    expect(counter(w)).toBe('01/03')
+  })
+
+  it('媒体框按原图比例自适应（3:2 / 3:4 / 1:1），未加载时按 4:3 兜底', async () => {
+    const w = mountGallery()
+    const ratio = () => w.get('.hg-frame').attributes('data-gallery-ratio')
+    expect(ratio()).toBe('1.3333')
+    expect(w.get('.hg-frame').attributes('style')).toContain('--hg-ar')
+
+    await loadNaturalSize(w, 600, 400) // 3:2
+    expect(ratio()).toBe('1.5000')
+
+    await w.findAll('.hg-thumb')[1]!.trigger('click')
+    expect(ratio(), '切换未加载的新图先用 4:3 兜底').toBe('1.3333')
+    await loadNaturalSize(w, 450, 600) // 3:4
+    expect(ratio()).toBe('0.7500')
+
+    await w.findAll('.hg-thumb')[2]!.trigger('click')
+    await loadNaturalSize(w, 300, 300) // 1:1
+    expect(ratio()).toBe('1.0000')
+
+    // 回到第一张：缓存过比例的图直接沿用
+    await w.findAll('.hg-thumb')[0]!.trigger('click')
+    expect(ratio()).toBe('1.5000')
+  })
+
+  it('缩略图图片 load 也记录比例：点缩略图切换时无需等新大图再量一次', async () => {
+    const w = mountGallery()
+    const thumbImg = w.findAll('.hg-thumb img')[1]!.element as HTMLImageElement
+    Object.defineProperty(thumbImg, 'naturalWidth', { value: 300, configurable: true })
+    Object.defineProperty(thumbImg, 'naturalHeight', { value: 400, configurable: true })
+    await w.findAll('.hg-thumb img')[1]!.trigger('load')
+    await w.findAll('.hg-thumb')[1]!.trigger('click')
+    expect(w.get('.hg-frame').attributes('data-gallery-ratio')).toBe('0.7500')
   })
 
   it('空图组在 editable 时显示可上传提示', () => {
@@ -154,7 +237,7 @@ describe('HerbGallery · 切图与放大层', () => {
     const w = mountGallery()
     await w.findAll('.hg-thumb')[1]!.trigger('click')
     expect(activeImgSrc(w)).toContain('/bencao/images/b.png')
-    expect(counter(w)).toBe('2 / 3')
+    expect(counter(w)).toBe('02/03')
     expect(activeThumbIndexes(w)).toEqual([1])
     expect(lbEl()).toBeNull()
   })
@@ -162,13 +245,13 @@ describe('HerbGallery · 切图与放大层', () => {
   it('舞台上一张 / 下一张按钮循环切图并更新计数', async () => {
     const w = mountGallery()
     await w.get('.hg-stage-next').trigger('click')
-    expect(counter(w)).toBe('2 / 3')
+    expect(counter(w)).toBe('02/03')
     await w.get('.hg-stage-next').trigger('click')
-    expect(counter(w)).toBe('3 / 3')
+    expect(counter(w)).toBe('03/03')
     await w.get('.hg-stage-next').trigger('click')
-    expect(counter(w)).toBe('1 / 3')
+    expect(counter(w)).toBe('01/03')
     await w.get('.hg-stage-prev').trigger('click')
-    expect(counter(w)).toBe('3 / 3')
+    expect(counter(w)).toBe('03/03')
     expect(activeImgSrc(w)).toContain('/bencao/images/c.png')
     expect(lbEl()).toBeNull()
   })
@@ -195,7 +278,7 @@ describe('HerbGallery · 切图与放大层', () => {
     expect(lb().find('figcaption').text()).toContain('1 / 3')
     await lb().find('.hg-prev').trigger('click')
     expect(lb().find('figcaption').text()).toContain('3 / 3')
-    expect(counter(w)).toBe('3 / 3')
+    expect(counter(w)).toBe('03/03')
     expect(activeImgSrc(w)).toContain('/bencao/images/c.png')
   })
 
@@ -232,17 +315,17 @@ describe('HerbGallery · 自动轮动', () => {
   it('多张图每 4.5 秒自动切下一张并循环；单张不轮动', async () => {
     vi.useFakeTimers()
     const w = mountGallery()
-    expect(counter(w)).toBe('1 / 3')
+    expect(counter(w)).toBe('01/03')
     await advance(ROTATE_MS)
-    expect(counter(w)).toBe('2 / 3')
+    expect(counter(w)).toBe('02/03')
     await advance(ROTATE_MS)
-    expect(counter(w)).toBe('3 / 3')
+    expect(counter(w)).toBe('03/03')
     await advance(ROTATE_MS)
-    expect(counter(w)).toBe('1 / 3')
+    expect(counter(w)).toBe('01/03')
 
     const one = mountGallery({ groups: ONE_IMAGE })
     await advance(ROTATE_MS * 3)
-    expect(counter(one)).toBe('1 / 1')
+    expect(counter(one)).toBe('01/01')
     expect(activeImgSrc(one)).toContain('/bencao/images/only.png')
   })
 
@@ -252,13 +335,13 @@ describe('HerbGallery · 自动轮动', () => {
     await advance(2000)
     await w.get('.hg-stage').trigger('mouseenter')
     await advance(ROTATE_MS * 4)
-    expect(counter(w)).toBe('1 / 3')
+    expect(counter(w)).toBe('01/03')
 
     await w.get('.hg-stage').trigger('mouseleave')
     await advance(ROTATE_MS - 1)
-    expect(counter(w)).toBe('1 / 3')
+    expect(counter(w)).toBe('01/03')
     await advance(1)
-    expect(counter(w)).toBe('2 / 3')
+    expect(counter(w)).toBe('02/03')
   })
 
   it('焦点在舞台内暂停轮动，焦点移出后恢复', async () => {
@@ -266,11 +349,11 @@ describe('HerbGallery · 自动轮动', () => {
     const w = mountGallery()
     await w.get('.hg-main').trigger('focusin')
     await advance(ROTATE_MS * 3)
-    expect(counter(w)).toBe('1 / 3')
+    expect(counter(w)).toBe('01/03')
 
     await w.get('.hg-main').trigger('focusout')
     await advance(ROTATE_MS)
-    expect(counter(w)).toBe('2 / 3')
+    expect(counter(w)).toBe('02/03')
   })
 
   it('放大层打开时暂停轮动，关闭后恢复', async () => {
@@ -280,13 +363,13 @@ describe('HerbGallery · 自动轮动', () => {
     await w.get('.hg-main').trigger('click')
     expect(lbEl()).not.toBeNull()
     await advance(ROTATE_MS * 4)
-    expect(counter(w)).toBe('1 / 3')
+    expect(counter(w)).toBe('01/03')
 
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
     await nextTick()
     expect(lbEl()).toBeNull()
     await advance(ROTATE_MS)
-    expect(counter(w)).toBe('2 / 3')
+    expect(counter(w)).toBe('02/03')
   })
 
   it('手动点下一张 / 缩略图后重置计时（不按旧计时点提前切图）', async () => {
@@ -294,20 +377,20 @@ describe('HerbGallery · 自动轮动', () => {
     const w = mountGallery()
     await advance(3000)
     await w.get('.hg-stage-next').trigger('click')
-    expect(counter(w)).toBe('2 / 3')
+    expect(counter(w)).toBe('02/03')
     await advance(3000) // 距最初已 6s，但手动切图后只过了 3s
-    expect(counter(w)).toBe('2 / 3')
+    expect(counter(w)).toBe('02/03')
     await advance(1500)
-    expect(counter(w)).toBe('3 / 3')
+    expect(counter(w)).toBe('03/03')
 
     // 点缩略图切回第一张，同样重置计时
     await advance(4000)
     await w.findAll('.hg-thumb')[0]!.trigger('click')
-    expect(counter(w)).toBe('1 / 3')
+    expect(counter(w)).toBe('01/03')
     await advance(4000)
-    expect(counter(w)).toBe('1 / 3')
+    expect(counter(w)).toBe('01/03')
     await advance(500)
-    expect(counter(w)).toBe('2 / 3')
+    expect(counter(w)).toBe('02/03')
   })
 
   it('系统开启 prefers-reduced-motion: reduce 时不自动轮动', async () => {
@@ -315,11 +398,11 @@ describe('HerbGallery · 自动轮动', () => {
     stubMatchMedia(true)
     const w = mountGallery()
     await advance(ROTATE_MS * 5)
-    expect(counter(w)).toBe('1 / 3')
+    expect(counter(w)).toBe('01/03')
 
     // 手动切图仍可用
     await w.get('.hg-stage-next').trigger('click')
-    expect(counter(w)).toBe('2 / 3')
+    expect(counter(w)).toBe('02/03')
   })
 
   it('组件卸载时清理定时器', async () => {
@@ -341,7 +424,7 @@ describe('HerbGallery · 删除与图注', () => {
     const w = mountGallery({ editable: true })
     await w.get('[data-gallery-del="2"]').trigger('click')
     expect(w.emitted('remove')?.[0]).toEqual([0, 2])
-    expect(counter(w)).toBe('1 / 3')
+    expect(counter(w)).toBe('01/03')
     expect(activeImgSrc(w)).toContain('/bencao/images/a.png')
     expect(lbEl()).toBeNull()
   })
@@ -349,13 +432,13 @@ describe('HerbGallery · 删除与图注', () => {
   it('删掉当前激活的末尾图 → 激活索引收敛到新的最后一张；删空 → 停止展示并回到 0', async () => {
     const w = mountGallery({ editable: true })
     await w.findAll('.hg-thumb')[2]!.trigger('click')
-    expect(counter(w)).toBe('3 / 3')
+    expect(counter(w)).toBe('03/03')
 
     await w.get('[data-gallery-del="2"]').trigger('click')
     expect(w.emitted('remove')?.[0]).toEqual([0, 2])
     await w.setProps({ groups: cloneGroups(2) })
     await nextTick()
-    expect(counter(w)).toBe('2 / 2')
+    expect(counter(w)).toBe('02/02')
     expect(activeRaw(w)).toBe('/bencao/images/b.png')
     expect(activeThumbIndexes(w)).toEqual([1])
 
@@ -363,7 +446,7 @@ describe('HerbGallery · 删除与图注', () => {
     await w.get('[data-gallery-del="1"]').trigger('click')
     await w.setProps({ groups: cloneGroups(1) })
     await nextTick()
-    expect(counter(w)).toBe('1 / 1')
+    expect(counter(w)).toBe('01/01')
     expect(activeRaw(w)).toBe('/bencao/images/a.png')
 
     // 删空：舞台消失，不报错，激活索引回到 0
@@ -377,14 +460,14 @@ describe('HerbGallery · 删除与图注', () => {
     // 再上传回来：从第一张重新开始
     await w.setProps({ groups: cloneGroups(2) })
     await nextTick()
-    expect(counter(w)).toBe('1 / 2')
+    expect(counter(w)).toBe('01/02')
     expect(activeRaw(w)).toBe('/bencao/images/a.png')
   })
 
   it('删掉非末尾的当前图后激活索引仍在合法范围内', async () => {
     const w = mountGallery({ editable: true })
     await w.findAll('.hg-thumb')[1]!.trigger('click')
-    expect(counter(w)).toBe('2 / 3')
+    expect(counter(w)).toBe('02/03')
 
     await w.get('[data-gallery-del="1"]').trigger('click')
     const base = GROUPS[0]!
@@ -393,7 +476,7 @@ describe('HerbGallery · 删除与图注', () => {
     })
     await nextTick()
     // 原「第二张」位置现在由原第三张补上，计数合法
-    expect(counter(w)).toBe('2 / 2')
+    expect(counter(w)).toBe('02/02')
     expect(activeRaw(w)).toBe('/bencao/images/c.png')
   })
 

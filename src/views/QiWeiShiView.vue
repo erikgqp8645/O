@@ -13,7 +13,7 @@
  *  View 只持状态与编排；落位、多选、筛选计数全部在 `utils/bencao/qiweiShi`。
  * ════════════════════════════════════════════════════════════════════
  */
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 import HerbCatalogNav from '@/components/bencao/HerbCatalogNav.vue'
 import HerbGallery from '@/components/bencao/HerbGallery.vue'
@@ -94,11 +94,29 @@ let nextId = 1
  */
 const status = ref('')
 const statusKind = ref<'info' | 'error'>('info')
+let noticeTimer: number | null = null
+
+function clearNoticeTimer() {
+  if (noticeTimer !== null) {
+    window.clearTimeout(noticeTimer)
+    noticeTimer = null
+  }
+}
 
 function say(msg: string, kind: 'info' | 'error' = 'info') {
+  clearNoticeTimer()
   status.value = msg
   statusKind.value = kind
+  // 成功 / 信息类 3s 自动隐；错误保留到下一次状态更新
+  if (kind === 'info' && msg) {
+    noticeTimer = window.setTimeout(() => {
+      noticeTimer = null
+      if (status.value === msg) status.value = ''
+    }, 3000)
+  }
 }
+
+onBeforeUnmount(clearNoticeTimer)
 
 const focusIndex = computed(() => entries.value.findIndex((e) => e.id === focusId.value))
 /** 环年 = 焦点时间的环年；没有焦点时取今日的环年 */
@@ -900,41 +918,43 @@ const isPhone = useMediaQuery('(max-width: 520px)')
   font-family: var(--ysg-font-sans, 'PingFang SC', sans-serif);
 }
 
-/* ── 顶栏（左上角让出「← 罗盘一览」按钮） ── */
+/* ── 顶栏（左上角让出「← 罗盘一览」按钮）：一行 56px，控件 32px 高 / 8px 圆角 ── */
 .topbar {
-  flex: 0 0 50px;
+  flex: 0 0 56px;
   display: flex;
   align-items: center;
-  gap: 14px;
-  padding: 0 28px 0 132px;
+  gap: 12px;
+  padding: 0 24px 0 132px;
 }
 
 .topbar h1 {
   margin: 0;
-  font: 600 18px/1 var(--ysg-font-serif, 'Songti SC', serif);
+  font: 600 17px/1 var(--ysg-font-serif, 'Songti SC', serif);
   color: var(--ysg-brand-glow, #c8a2e8);
-  letter-spacing: 0.1em;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
 }
 
 .count {
   margin: 0 0 0 auto;
-  font-size: 13px;
-  color: var(--ysg-purple-200, #a48bcf);
+  font-size: 12px;
+  color: #a48bcf;
+  white-space: nowrap;
 }
 
 .count b {
-  font-size: 16px;
+  font-size: 14px;
   font-weight: 600;
   color: var(--ysg-gold-300, #e5c987);
 }
 
 /* ── 药选择器与保存 ── */
 .herb-picker input {
-  width: 200px;
-  height: 30px;
+  width: 192px;
+  height: 32px;
   padding: 0 10px;
-  border: 1px solid rgba(200, 162, 232, 0.32);
-  border-radius: 6px;
+  border: 1px solid rgba(200, 162, 232, 0.22);
+  border-radius: 8px;
   background: #0d0a13;
   color: var(--ysg-paper-200, #f5efe0);
   font: 13px/1 var(--ysg-font-sans, 'PingFang SC', sans-serif);
@@ -948,14 +968,17 @@ const isPhone = useMediaQuery('(max-width: 520px)')
 }
 
 .save-btn {
-  height: 30px;
+  height: 32px;
   padding: 0 18px;
-  border: 1px solid var(--ysg-gold-500, #c9a355);
-  border-radius: 6px;
-  background: var(--ysg-purple-600, #2d1b4e);
+  border: 1px solid rgba(201, 163, 85, 0.75);
+  border-radius: 8px;
+  background: rgba(45, 27, 78, 0.55);
   color: var(--ysg-gold-200, #efd9a6);
   font: 13px/1 var(--ysg-font-sans, 'PingFang SC', sans-serif);
   cursor: pointer;
+  transition:
+    border-color 0.15s,
+    background 0.15s;
 }
 
 .save-btn:disabled {
@@ -965,14 +988,15 @@ const isPhone = useMediaQuery('(max-width: 520px)')
 
 .save-btn:not(:disabled):hover {
   border-color: var(--ysg-gold-300, #e5c987);
+  background: rgba(201, 163, 85, 0.12);
 }
 
 .passcode {
   width: 140px;
-  height: 30px;
+  height: 32px;
   padding: 0 10px;
   border: 1px solid rgba(229, 160, 160, 0.5);
-  border-radius: 6px;
+  border-radius: 8px;
   background: #0d0a13;
   color: var(--ysg-paper-200, #f5efe0);
   font: 13px/1 var(--ysg-font-sans, 'PingFang SC', sans-serif);
@@ -992,35 +1016,35 @@ const isPhone = useMediaQuery('(max-width: 520px)')
   color: #e5a0a0;
 }
 
-/* ── 顶部可见状态条：错误 / 结果都直接显示（问题 6） ── */
+/* ── 顶部细状态条：成功 / 信息 3s 自动隐，错误红字保留（仍为可见 role=status） ── */
 .notice {
   flex: 0 0 auto;
   margin: 0;
   padding: 0;
-  font-size: 12.5px;
+  font-size: 12px;
   line-height: 1.5;
-  color: var(--ysg-purple-100, #c8b3e0);
+  color: #c8b3e0;
 }
 
 .notice:not(.is-empty) {
-  margin: 4px 28px 0;
-  padding: 6px 10px;
-  border: 1px solid rgba(200, 162, 232, 0.3);
-  border-radius: 6px;
-  background: rgba(200, 162, 232, 0.1);
+  margin: 2px 24px 0;
+  padding: 3px 10px;
+  border-left: 2px solid rgba(200, 162, 232, 0.45);
+  border-radius: 0 4px 4px 0;
+  background: rgba(200, 162, 232, 0.06);
+  color: #d6c8ea;
 }
 
 .notice--error:not(.is-empty) {
-  border-color: rgba(229, 160, 160, 0.55);
-  background: rgba(229, 160, 160, 0.12);
+  border-left-color: rgba(229, 160, 160, 0.8);
+  background: rgba(229, 160, 160, 0.08);
   color: #f0b4b4;
 }
 
-/* ── 色 / 形 / 质 / 地 ── */
+/* ── 色 / 形 / 质 / 地：去虚线顶边，chip 28px，统一一档边框 / 圆角 ── */
 .card--dims {
-  gap: 6px;
-  padding: 10px 2px 6px;
-  border-top: 1px dashed rgba(200, 162, 232, 0.2);
+  gap: 8px;
+  padding: 8px 2px 4px;
 }
 
 .card--dims h2 {
@@ -1055,19 +1079,26 @@ const isPhone = useMediaQuery('(max-width: 520px)')
   flex: 0 0 18px;
   font-family: var(--ysg-font-serif, 'Songti SC', serif);
   font-size: 14px;
-  color: #8f7bb8;
+  color: #9a8ab5;
 }
 
 .dim-chip {
   min-width: 34px;
-  height: 24px;
-  padding: 0 8px;
-  border: 1px solid rgba(200, 162, 232, 0.3);
-  border-radius: 12px;
-  background: rgba(200, 162, 232, 0.06);
-  color: var(--ysg-purple-200, #a48bcf);
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid rgba(200, 162, 232, 0.15);
+  border-radius: 14px;
+  background: rgba(200, 162, 232, 0.05);
+  color: #b9a6d6;
   font: 13px/1 var(--ysg-font-serif, 'Songti SC', serif);
   cursor: pointer;
+  transition:
+    border-color 0.15s,
+    background 0.15s;
+}
+
+.dim-chip:hover {
+  border-color: rgba(200, 162, 232, 0.35);
 }
 
 .dim-chip.is-on {
@@ -1078,44 +1109,49 @@ const isPhone = useMediaQuery('(max-width: 520px)')
 
 .dim-input {
   flex: 1 1 180px;
-  height: 26px;
+  height: 30px;
   padding: 0 9px;
-  border: 1px solid rgba(200, 162, 232, 0.28);
-  border-radius: 6px;
+  border: 1px solid rgba(200, 162, 232, 0.15);
+  border-radius: 8px;
   background: #0d0a13;
   color: var(--ysg-paper-200, #f5efe0);
   font: 13px/1 var(--ysg-font-sans, 'PingFang SC', sans-serif);
   color-scheme: dark;
 }
 
-/* ── 版面：顶部全宽药材图（轮播），下方左气/味、右时盘占满一屏，底部本草内容 ── */
+/* ── 版面：顶部居中限宽药材图（轮播），下方三盘，底部本草内容 ── */
 .main {
   flex: 0 0 auto;
-  height: calc(100vh - 50px);
+  height: calc(100vh - 56px);
   min-height: 0;
   display: grid;
   grid-template-columns: minmax(0, 42fr) minmax(0, 58fr);
-  gap: 28px;
-  padding: 0 28px 18px;
+  gap: 16px;
+  padding: 0 24px 16px;
 }
 
 .gallery-wrap {
   flex: 0 0 auto;
   min-width: 0;
-  padding: 8px 28px 0;
+  padding: 6px 0 16px;
 }
 
 .note-wrap {
   flex: 0 0 auto;
   min-width: 0;
-  padding: 8px 28px 28px;
+  padding: 0 24px 28px;
+}
+
+.note-wrap > * {
+  max-width: 1040px;
+  margin: 0 auto;
 }
 
 .col-left {
   min-height: 0;
   display: grid;
   grid-template-rows: minmax(0, 1fr) minmax(0, 1fr) auto;
-  gap: 12px;
+  gap: 16px;
 }
 
 .card {
@@ -1191,7 +1227,7 @@ const isPhone = useMediaQuery('(max-width: 520px)')
 .picked-label {
   flex: 0 0 auto;
   font-size: 12px;
-  color: #8f7bb8;
+  color: #9a8ab5;
   white-space: nowrap;
 }
 
@@ -1231,7 +1267,7 @@ const isPhone = useMediaQuery('(max-width: 520px)')
 }
 
 .chip span[aria-hidden] {
-  color: #8f7bb8;
+  color: #9a8ab5;
 }
 
 .chip em {
@@ -1244,12 +1280,12 @@ const isPhone = useMediaQuery('(max-width: 520px)')
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 16px;
-  height: 16px;
+  width: 18px;
+  height: 18px;
   border-radius: 50%;
   background: var(--ysg-gold-500, #c9a355);
   color: #0a0517;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
 }
 
@@ -1261,14 +1297,14 @@ const isPhone = useMediaQuery('(max-width: 520px)')
   border-radius: 9px;
   background: rgba(200, 162, 232, 0.2);
   color: var(--ysg-purple-100, #c8b3e0);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   line-height: 1;
 }
 
 .none {
   font-size: 12.5px;
-  color: #7f6fa8;
+  color: #9a8ab5;
 }
 
 .link {
@@ -1367,7 +1403,7 @@ const isPhone = useMediaQuery('(max-width: 520px)')
 .add-row .note {
   margin-left: 6px;
   font-size: 12px;
-  color: #7f6fa8;
+  color: #9a8ab5;
 }
 
 .picked-row {
@@ -1406,7 +1442,7 @@ const isPhone = useMediaQuery('(max-width: 520px)')
   padding: 0 9px 0 2px;
   border: 0;
   background: none;
-  color: #8f7bb8;
+  color: #9a8ab5;
   font: 13px/1 var(--ysg-font-sans, 'PingFang SC', sans-serif);
   cursor: pointer;
 }
@@ -1436,35 +1472,35 @@ const isPhone = useMediaQuery('(max-width: 520px)')
   }
 
   .topbar {
-    flex: 0 0 auto;
-    padding: 12px 16px 8px 118px;
+    flex: 0 0 56px;
+    padding: 0 16px 0 118px;
   }
 
   .main {
     display: block;
     height: auto;
-    padding: 0 16px 20px;
+    padding: 0 16px 16px;
   }
 
   .gallery-wrap {
-    padding: 6px 16px 0;
+    padding: 6px 0 16px;
   }
 
   .note-wrap {
-    padding: 6px 16px 28px;
+    padding: 0 24px 28px;
   }
 
   .col-left {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     grid-template-rows: none;
-    gap: 14px;
-    margin-bottom: 14px;
+    gap: 12px;
+    margin-bottom: 12px;
   }
 
   .card--small {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 6px;
   }
 
   .card--dims {
@@ -1473,6 +1509,7 @@ const isPhone = useMediaQuery('(max-width: 520px)')
 
   .side {
     flex: 0 0 auto;
+    gap: 6px;
   }
 
   .side .picked,
@@ -1528,18 +1565,13 @@ const isPhone = useMediaQuery('(max-width: 520px)')
   }
 }
 
-/*
- * ── 手机 / 窄屏（≤768px）顶栏：改三行换行 ──
- * 旧版单行顶栏（左内边距 118px + 固定 200px 输入框）在 320–430px 下把标题与
- * 匹配计数挤成竖排、整行溢出到 459px，保存按钮掉到屏幕外（qa 报告问题 7）。
- * 这里改成：第一行标题 + 匹配计数，第二行药选择器，第三行保存区；
- * 顶部 44px 让开左上角「← 罗盘一览」浮标（不再靠左内边距硬让）。
- */
+/* 手机 / 窄屏（≤768px）顶栏：两行紧凑（标题 + 匹配数 + 保存在上，药选择器整行在下），
+   不再竖排 / 溢出，保存按钮始终在视口内；顶部 44px 让开左上角「← 罗盘一览」浮标。 */
 @media (max-width: 768px) {
   .topbar {
     flex-wrap: wrap;
-    gap: 8px 10px;
-    padding: 44px 12px 8px;
+    gap: 4px 8px;
+    padding: 44px 12px 4px;
   }
 
   .topbar h1 {
@@ -1556,8 +1588,8 @@ const isPhone = useMediaQuery('(max-width: 520px)')
   }
 
   .herb-picker {
-    order: 3;
-    flex: 1 1 auto;
+    order: 4;
+    flex: 1 1 100%;
     min-width: 0;
   }
 
@@ -1566,17 +1598,44 @@ const isPhone = useMediaQuery('(max-width: 520px)')
     min-width: 0;
   }
 
-  /* 保存区不被压缩（按钮始终在视口内可点），内容放不下时自己换行 */
+  /* 保存区不被压缩（按钮始终在视口内可点），口令框出现时在自己的行内换行 */
   .save-area {
-    order: 4;
+    order: 3;
     flex: 0 1 auto;
     flex-wrap: wrap;
+    min-width: 0;
   }
 
   .passcode {
     flex: 1 1 120px;
     min-width: 0;
     max-width: 180px;
+  }
+}
+
+/* 手机 / 小屏：侧边距 12px（390 → 容器 366 = 视口 - 24），区块间距 12px */
+@media (max-width: 520px) {
+  .gallery-wrap {
+    padding: 4px 0 8px;
+  }
+
+  .note-wrap {
+    padding: 0 12px 24px;
+  }
+
+  .main {
+    padding: 0 12px 12px;
+  }
+
+  .desc {
+    font-size: 12px;
+    line-height: 1.5;
+  }
+
+  .notice:not(.is-empty) {
+    margin-right: 12px;
+    margin-left: 12px;
+    padding: 2px 8px;
   }
 }
 </style>

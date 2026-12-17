@@ -19,7 +19,7 @@ import { expect, test, type Page } from '@playwright/test'
 const PAGE_PATH = `${process.env.E2E_BASE ?? '/O/'}compass/qiwei-shi`
 const PASS = 'right-code'
 
-/* ── 1×1 PNG（红 / 蓝…）生成：用来做真实像素校验 ─────────────── */
+/* ── 纯色 PNG 生成（可指定宽高）：用来做真实像素与比例校验 ───────── */
 
 function crc32(buf: Buffer): number {
   let crc = 0xffffffff
@@ -39,19 +39,34 @@ function pngChunk(type: string, data: Buffer): Buffer {
   return Buffer.concat([len, body, crc])
 }
 
-function png1x1(r: number, g: number, b: number): Buffer {
+const pngCache = new Map<string, Buffer>()
+
+function pngSolid(r: number, g: number, b: number, width = 1, height = 1): Buffer {
+  const key = `${r},${g},${b},${width},${height}`
+  const hit = pngCache.get(key)
+  if (hit) return hit
   const ihdr = Buffer.alloc(13)
-  ihdr.writeUInt32BE(1, 0) // width
-  ihdr.writeUInt32BE(1, 4) // height
+  ihdr.writeUInt32BE(width, 0)
+  ihdr.writeUInt32BE(height, 4)
   ihdr[8] = 8 // bit depth
   ihdr[9] = 2 // color type: truecolor RGB
-  const idat = deflateSync(Buffer.from([0, r, g, b])) // filter 0 + 1 pixel
-  return Buffer.concat([
+  const row = Buffer.alloc(1 + width * 3)
+  row[0] = 0 // filter type 0
+  for (let x = 0; x < width; x++) {
+    row[1 + x * 3] = r
+    row[2 + x * 3] = g
+    row[3 + x * 3] = b
+  }
+  const raw = Buffer.alloc(row.length * height)
+  for (let y = 0; y < height; y++) row.copy(raw, y * row.length)
+  const png = Buffer.concat([
     Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
     pngChunk('IHDR', ihdr),
-    pngChunk('IDAT', idat),
+    pngChunk('IDAT', deflateSync(raw)),
     pngChunk('IEND', Buffer.alloc(0)),
   ])
+  pngCache.set(key, png)
+  return png
 }
 
 /* ── 假 API（内存态：删图 / 改图注会落到 state，读接口按 state 出） ── */
@@ -60,6 +75,9 @@ interface FakeImage {
   filename: string
   caption: string
   rgb: [number, number, number]
+  /** 真实像素宽高：供页面 onload 读 naturalWidth/Height 算媒体框比例 */
+  w: number
+  h: number
 }
 
 const CATALOG = [
@@ -70,14 +88,16 @@ const CATALOG = [
 
 function freshState(): Record<string, FakeImage[]> {
   return {
+    // 黄耆：横图 3:2 + 竖图 3:4
     黄耆: [
-      { filename: 'a.png', caption: '药材', rgb: [255, 0, 0] },
-      { filename: 'b.png', caption: '原植物', rgb: [0, 255, 0] },
+      { filename: 'a.png', caption: '药材', rgb: [255, 0, 0], w: 600, h: 400 },
+      { filename: 'b.png', caption: '原植物', rgb: [0, 255, 0], w: 450, h: 600 },
     ],
-    甘草: [{ filename: 'g.png', caption: '甘草图', rgb: [0, 0, 255] }],
+    // 甘草：方图 1:1
+    甘草: [{ filename: 'g.png', caption: '甘草图', rgb: [0, 0, 255], w: 300, h: 300 }],
     流水: [
-      { filename: 'red.png', caption: 'red', rgb: [255, 0, 0] },
-      { filename: 'blue.png', caption: 'blue', rgb: [0, 0, 255] },
+      { filename: 'red.png', caption: 'red', rgb: [255, 0, 0], w: 600, h: 400 },
+      { filename: 'blue.png', caption: 'blue', rgb: [0, 0, 255], w: 400, h: 300 },
     ],
   }
 }
@@ -87,7 +107,7 @@ const metaOf = (imgs: FakeImage[]) =>
     idx: i,
     filename: im.filename,
     mime: 'image/png',
-    bytes: png1x1(...im.rgb).length,
+    bytes: im.w * im.h * 3,
     caption: im.caption,
   }))
 
@@ -163,7 +183,7 @@ async function mockApi(page: Page) {
         status: 200,
         contentType: 'image/png',
         headers: { 'Cache-Control': 'public, max-age=300' },
-        body: png1x1(...imgs[idx]!.rgb),
+        body: pngSolid(...imgs[idx]!.rgb, imgs[idx]!.w, imgs[idx]!.h),
       })
     }
     if (!authorized) return route.fulfill({ status: 401, json: { error: '口令缺失或不正确' } })
@@ -349,10 +369,28 @@ test('问题6 · 输错口令时画面上有可见提示（不只 sr-only）', a
   expect(cls).not.toContain('sr-only')
 })
 
-/* ── 新需求 · 药材图置顶 + 大图轮播 ───────────────────────────── */
+/* ── 新需求 · 药材图置顶 + 居中限宽两列轮播 + 响应式 ─────────── */
 
-test('新需求 · 药材图在页面顶部全宽轮播，大图 / 缩略图 / 图注 / 删除联动', async ({ page }) => {
+/** 量一个元素在页面坐标系里的矩形（避开视口外的 getBoundingClientRect 歧义） */
+function pageRect(page: Page, selector: string) {
+  return page.evaluate((sel) => {
+    const el = document.querySelector(sel) as HTMLElement | null
+    if (!el) return null
+    const b = el.getBoundingClientRect()
+    return {
+      top: b.top + window.scrollY,
+      bottom: b.bottom + window.scrollY,
+      left: b.left + window.scrollX,
+      right: b.right + window.scrollX,
+      width: b.width,
+      height: b.height,
+    }
+  }, selector)
+}
+
+test('新需求 · 1440 布局两列 / 1040 容器 / 比例自适应 / 大图 · 缩略图 · 图注 · 删除联动', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
+  await page.emulateMedia({ reducedMotion: 'reduce' }) // 关掉自动轮播，保证交互断言确定性
   await mockApi(page)
   await page.addInitScript(() => {
     window.localStorage.setItem('yisiguan:sidebar:expanded', JSON.stringify({ v: 2, expanded: true }))
@@ -360,60 +398,128 @@ test('新需求 · 药材图在页面顶部全宽轮播，大图 / 缩略图 / �
   await page.goto(PAGE_PATH)
   await pickFromSidebar(page, '黄耆')
   await expect(page.locator('.hg-thumb')).toHaveCount(2)
+  await expect(page.locator('.hg-frame')).toHaveAttribute('data-gallery-ratio', '1.5000')
   await enterPasscode(page)
 
-  // 位置：顶栏 / 状态条之后 → 药材图（全宽）→ 三盘 → 本草内容底部单独一块
-  const box = await page.evaluate(() => {
-    const r = (sel: string) => {
+  // 位置：药材图在顶栏后、三盘前；本草内容在底部单独一块
+  const gallery = (await pageRect(page, '.herb-gallery'))!
+  const frame = (await pageRect(page, '.hg-frame'))!
+  const img = (await pageRect(page, '.hg-main img'))!
+  const rail = (await pageRect(page, '.hg-rail'))!
+  const main = (await pageRect(page, '.main'))!
+  const note = (await pageRect(page, '.note-wrap'))!
+  expect(gallery.top, '药材图应在三盘上方').toBeLessThan(main.top)
+  expect(note.top, '本草内容应在三盘下方').toBeGreaterThan(main.bottom - 1)
+
+  // 1040px 居中容器；3:2 媒体框 = 高 324 × 1.5 = 486，主图可见宽 ≥480，画面铺满框（≥85%）
+  expect(gallery.width, '桌面 .herb-gallery 应限宽 1040px').toBeGreaterThan(1038)
+  expect(gallery.width).toBeLessThan(1042)
+  expect(frame.height, '1440×900 框高 = clamp(260px,36vh,380px) ≈ 324').toBeGreaterThan(321)
+  expect(frame.height).toBeLessThan(327)
+  expect(frame.width / frame.height).toBeGreaterThan(1.47)
+  expect(frame.width / frame.height).toBeLessThan(1.53)
+  expect(img.width, '3:2 主图可见宽应 ≥480').toBeGreaterThanOrEqual(480)
+  const fillRatio = (img.width * img.height) / (frame.width * frame.height)
+  expect(fillRatio, '图片/媒体框面积 ≥85%').toBeGreaterThanOrEqual(0.85)
+
+  // 右信息栏 232px：计数 / 图注 / 2 列缩略图竖列；计数胶囊 11px、箭头 40px、删除 28px
+  expect(Math.abs(rail.width - 232)).toBeLessThan(2)
+  expect(rail.left).toBeGreaterThan(frame.right)
+  const styles = await page.evaluate(() => {
+    const cs = (sel: string, prop: string) => {
+      const el = document.querySelector(sel) as HTMLElement | null
+      return el ? getComputedStyle(el).getPropertyValue(prop) : ''
+    }
+    const rect = (sel: string) => {
       const el = document.querySelector(sel) as HTMLElement
       const b = el.getBoundingClientRect()
-      return { top: b.top + window.scrollY, bottom: b.bottom + window.scrollY, width: b.width }
+      return { w: b.width, h: b.height, top: b.top, left: b.left }
     }
-    return { gallery: r('.gallery-wrap'), stage: r('.hg-stage'), main: r('.main'), note: r('.note-wrap') }
+    return {
+      counterFont: cs('.hg-rail .hg-counter', 'font-size'),
+      topbarH: rect('.topbar').h,
+      pickerH: cs('.herb-picker input', 'height'),
+      pickerR: cs('.herb-picker input', 'border-radius'),
+      saveH: cs('.save-btn', 'height'),
+      saveR: cs('.save-btn', 'border-radius'),
+      arrow: rect('.hg-stage-prev'),
+      arrowNext: rect('.hg-stage-next'),
+      del: rect('[data-gallery-del="0"]'),
+      thumb0: rect('.hg-thumb'),
+      thumb1: document.querySelectorAll('.hg-thumb').length > 1 ? rect('.hg-thumb:nth-child(1)') : null,
+      thumbs: [...document.querySelectorAll('.hg-thumb')].map((el) => {
+        const b = el.getBoundingClientRect()
+        return { w: b.width, h: b.height, top: b.top, left: b.left }
+      }),
+      dimsBorderTop: cs('.card--dims', 'border-top-style'),
+      dimChipH: cs('.dim-chip', 'height'),
+      hintDisplay: cs('.hg-hint', 'display'),
+      headingText: document.querySelector('.hg-head')?.textContent?.replace(/\s+/g, ' ').trim() ?? '',
+      counterInRail: !!document.querySelector('.hg-rail .hg-counter'),
+    }
   })
-  expect(box.gallery.top, '药材图应在三盘上方').toBeLessThan(box.main.top)
-  expect(box.note.top, '本草内容应在三盘下方').toBeGreaterThan(box.main.bottom - 1)
-  expect(box.gallery.width, '药材图区应占满内容宽度').toBeGreaterThan(1200)
-  expect(box.stage.width, '大图舞台应占满内容宽度').toBeGreaterThan(1200)
+  expect(styles.counterFont).toBe('11px')
+  expect(styles.counterInRail).toBe(true)
+  expect(styles.topbarH).toBeGreaterThan(54)
+  expect(styles.topbarH).toBeLessThan(58)
+  expect(styles.pickerH).toBe('32px')
+  expect(styles.pickerR).toBe('8px')
+  expect(styles.saveH).toBe('32px')
+  expect(styles.saveR).toBe('8px')
+  expect(styles.arrow.w).toBe(40)
+  expect(styles.arrow.h).toBe(40)
+  expect(styles.arrowNext.w).toBe(40)
+  expect(styles.del.w).toBeGreaterThanOrEqual(28)
+  expect(styles.del.h).toBeGreaterThanOrEqual(28)
+  expect(styles.thumbs).toHaveLength(2)
+  expect(styles.thumbs[0]!.w).toBe(96)
+  expect(styles.thumbs[0]!.h).toBe(68)
+  // 桌面 2 列缩略图竖列：前两张同排、左右并排
+  expect(Math.abs(styles.thumbs[0]!.top - styles.thumbs[1]!.top)).toBeLessThan(1)
+  expect(styles.thumbs[1]!.left).toBeGreaterThan(styles.thumbs[0]!.left)
+  expect(styles.dimsBorderTop).toBe('none')
+  expect(styles.dimChipH).toBe('28px')
+  expect(styles.hintDisplay).not.toBe('none')
+  expect(styles.headingText).toContain('药材图')
+  expect(styles.headingText).toContain('黄耆')
+  expect(styles.headingText).toContain('2 张')
 
-  // 大图默认激活第一张，计数 1 / 2
+  // 1440×900 首屏：轮播 + 气盘主体同屏可见
+  const qiDial = (await pageRect(page, '.card--small .dial svg'))!
+  expect(qiDial.top).toBeGreaterThanOrEqual(0)
+  expect(qiDial.top + qiDial.height, '1440×900 首屏应能看到气盘主体').toBeLessThanOrEqual(900)
+
+  // 大图默认激活第一张，计数 01/02
   await expect(page.locator('.hg-main')).toHaveAttribute('data-gallery-active', /images\/0$/)
-  await expect(page.locator('.hg-counter')).toHaveText('1 / 2')
+  await expect(page.locator('.hg-counter')).toHaveText('01/02')
 
-  // 约 4.5s 自动轮到下一张
-  await expect(page.locator('.hg-main')).toHaveAttribute('data-gallery-active', /images\/1$/, { timeout: 7000 })
-  await expect(page.locator('.hg-counter')).toHaveText('2 / 2')
+  // 切到第二张（竖图 3:4）→ 比例 0.75，框随图变窄不变形
+  await page.locator('.hg-thumb').nth(1).click()
+  await expect(page.locator('.hg-counter')).toHaveText('02/02')
+  await expect(page.locator('.hg-frame')).toHaveAttribute('data-gallery-ratio', '0.7500')
+  const frame34 = (await pageRect(page, '.hg-frame'))!
+  expect(frame34.width / frame34.height).toBeGreaterThan(0.72)
+  expect(frame34.width / frame34.height).toBeLessThan(0.78)
+  expect(frame34.height).toBeGreaterThan(321)
+  expect(frame34.height).toBeLessThan(327)
+  await expect(page.locator('.hg-lightbox')).toHaveCount(0)
 
-  // 鼠标悬停在舞台上：暂停轮动；手动上一张回到第一张也不走
-  await page.locator('.hg-stage').hover()
-  await page.locator('.hg-stage-prev').click()
-  await expect(page.locator('.hg-counter')).toHaveText('1 / 2')
-  // eslint-disable-next-line playwright/no-wait-for-timeout -- 验证悬停期间超过一个轮播周期也不会自动换图
-  await page.waitForTimeout(4700)
-  await expect(page.locator('.hg-counter')).toHaveText('1 / 2')
-
-  // 点大图打开原放大层；Esc 关闭
+  // 切回横图并打开放大层（点大图）→ Esc 关闭
+  await page.locator('.hg-thumb').nth(0).click()
+  await expect(page.locator('.hg-counter')).toHaveText('01/02')
   await page.locator('.hg-main').click()
   await expect(page.locator('.hg-lightbox img')).toBeVisible()
   await expect(page.locator('.hg-lightbox figcaption')).toContainText('1 / 2')
   await page.keyboard.press('Escape')
   await expect(page.locator('.hg-lightbox')).toHaveCount(0)
 
-  // 点缩略图切换当前大图（不打开放大层）
-  await page.locator('.hg-thumb').nth(1).click()
-  await expect(page.locator('.hg-counter')).toHaveText('2 / 2')
-  await expect(page.locator('.hg-lightbox')).toHaveCount(0)
-  await page.locator('.hg-thumb').nth(0).click()
-  await expect(page.locator('.hg-counter')).toHaveText('1 / 2')
-
-  // 图注只有大图下方一份；清空发 PATCH，placeholder 用文件名兜底
+  // 图注只有一份（信息栏）：清空发 PATCH，placeholder 用文件名兜底
   await expect(page.locator('.hg-cap-edit')).toHaveCount(1)
   await expect(page.locator('.hg-cap-edit')).toHaveValue('药材')
   await page.locator('.hg-cap-edit').fill('')
   await page.locator('.hg-cap-edit').blur()
   await expect(page.locator('.hg-cap-edit')).toHaveValue('')
   await expect(page.locator('.hg-cap-edit')).toHaveAttribute('placeholder', 'a.png')
-  await page.locator('.hg-main').hover()
   await page.locator('.hg-main').click()
   await expect(page.locator('.hg-lightbox figcaption')).toContainText('a.png')
   await page.keyboard.press('Escape')
@@ -421,9 +527,207 @@ test('新需求 · 药材图在页面顶部全宽轮播，大图 / 缩略图 / �
 
   // 删掉当前激活的末尾图 → 激活索引收敛到新的最后一张
   await page.locator('.hg-thumb').nth(1).click()
-  await expect(page.locator('.hg-counter')).toHaveText('2 / 2')
+  await expect(page.locator('.hg-counter')).toHaveText('02/02')
   await page.locator('[data-gallery-del="1"]').click()
   await expect(page.locator('.hg-thumb')).toHaveCount(1)
-  await expect(page.locator('.hg-counter')).toHaveText('1 / 1')
+  await expect(page.locator('.hg-counter')).toHaveText('01/01')
   await expect(page.locator('.hg-main')).toHaveAttribute('data-gallery-active', /images\/0\?v=\d+$/)
+})
+
+test('新需求 · 多图约 4.5s 自动轮播（换图同步比例），悬停舞台暂停，成功状态 3s 自动隐', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await mockApi(page)
+  await page.addInitScript(() => {
+    window.localStorage.setItem('yisiguan:sidebar:expanded', JSON.stringify({ v: 2, expanded: true }))
+  })
+  await page.goto(PAGE_PATH)
+  await pickFromSidebar(page, '黄耆')
+  await expect(page.locator('.hg-main')).toHaveAttribute('data-gallery-active', /images\/0$/)
+  await expect(page.locator('.hg-frame')).toHaveAttribute('data-gallery-ratio', '1.5000')
+  await expect(page.locator('.notice')).toContainText('已加载 黄耆')
+
+  // 约 4.5s 自动轮到第二张（竖图 3:4），比例跟着变 0.75
+  await expect(page.locator('.hg-main')).toHaveAttribute('data-gallery-active', /images\/1$/, { timeout: 7000 })
+  await expect(page.locator('.hg-counter')).toHaveText('02/02')
+  await expect(page.locator('.hg-frame')).toHaveAttribute('data-gallery-ratio', '0.7500')
+  // 成功 / 信息状态 3s 后自动隐
+  await expect(page.locator('.notice')).toHaveText('')
+
+  // 悬停舞台暂停轮动；手动上一张后停住不动
+  await page.locator('.hg-stage').hover()
+  await page.locator('.hg-stage-prev').click()
+  await expect(page.locator('.hg-counter')).toHaveText('01/02')
+  // eslint-disable-next-line playwright/no-wait-for-timeout -- 验证悬停期间超过一个轮播周期也不会自动换图
+  await page.waitForTimeout(4700)
+  await expect(page.locator('.hg-counter')).toHaveText('01/02')
+})
+
+test('新需求 · 方图 1:1 比例兜底（甘草）', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await mockApi(page)
+  await page.goto(PAGE_PATH)
+  const picker = page.locator('.herb-picker input')
+  await picker.fill('甘草')
+  await picker.press('Tab')
+  await expect(page.locator('.hg-thumb')).toHaveCount(1)
+  await expect(page.locator('.hg-frame')).toHaveAttribute('data-gallery-ratio', '1.0000')
+  const frame = (await pageRect(page, '.hg-frame'))!
+  expect(frame.width).toBeGreaterThan(321)
+  expect(frame.width).toBeLessThan(327)
+  expect(frame.height).toBeGreaterThan(321)
+  expect(frame.height).toBeLessThan(327)
+})
+
+const RESPONSIVE_CASES = [
+  {
+    name: '1024×768',
+    width: 1024,
+    height: 768,
+    container: 1024 - 48,
+    frameH: 768 * 0.36,
+    frameW: 768 * 0.36 * 1.5,
+    thumbsW: 96,
+    thumbsH: 68,
+    stacked: false,
+    hintDisplay: 'block',
+    counterInRail: true,
+    counterInStage: false,
+  },
+  {
+    name: '768×1024',
+    width: 768,
+    height: 1024,
+    container: 768 - 48,
+    frameH: 280,
+    frameW: 420,
+    thumbsW: 80,
+    thumbsH: 56,
+    stacked: true,
+    hintDisplay: 'none',
+    counterInRail: false,
+    counterInStage: true,
+  },
+  {
+    name: '390×844',
+    width: 390,
+    height: 844,
+    container: 390 - 24,
+    frameH: Math.min(390 * 0.62, 250),
+    frameW: Math.min(390 * 0.62, 250) * 1.5,
+    thumbsW: 64,
+    thumbsH: 48,
+    stacked: true,
+    hintDisplay: 'none',
+    counterInRail: false,
+    counterInStage: true,
+  },
+] as const
+
+for (const c of RESPONSIVE_CASES) {
+  test(`新需求 · ${c.name} 响应式容器 / 媒体框比例 / 布局与无横向溢出`, async ({ page }) => {
+    await page.setViewportSize({ width: c.width, height: c.height })
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await mockApi(page)
+    await page.goto(PAGE_PATH)
+    const picker = page.locator('.herb-picker input')
+    await picker.fill('黄耆')
+    await picker.press('Tab')
+    await expect(page.locator('.hg-thumb')).toHaveCount(2)
+    await expect(page.locator('.hg-frame')).toHaveAttribute('data-gallery-ratio', '1.5000')
+
+    const stageMetrics = await page.locator('.stage').evaluate((el) => ({
+      scrollWidth: el.scrollWidth,
+      clientWidth: el.clientWidth,
+    }))
+    expect(stageMetrics.scrollWidth).toBe(stageMetrics.clientWidth)
+    const doc = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      innerWidth: window.innerWidth,
+    }))
+    expect(doc.scrollWidth).toBeLessThanOrEqual(doc.innerWidth)
+
+    const gallery = (await pageRect(page, '.herb-gallery'))!
+    expect(gallery.width, `${c.name} 容器宽应约为 ${c.container}`).toBeGreaterThan(c.container - 3)
+    expect(gallery.width).toBeLessThan(c.container + 3)
+
+    const frame = (await pageRect(page, '.hg-frame'))!
+    expect(frame.height, `${c.name} 框高`).toBeGreaterThan(c.frameH - 3)
+    expect(frame.height).toBeLessThan(c.frameH + 3)
+    expect(frame.width, `${c.name} 框宽 = 高 × 3:2`).toBeGreaterThan(c.frameW - 5)
+    expect(frame.width).toBeLessThan(c.frameW + 5)
+    expect(frame.left).toBeGreaterThanOrEqual(0)
+    expect(frame.right).toBeLessThanOrEqual(c.width)
+
+    const styles = await page.evaluate(() => {
+      const rect = (sel: string) => {
+        const el = document.querySelector(sel) as HTMLElement
+        const b = el.getBoundingClientRect()
+        return { w: b.width, h: b.height, top: b.top, left: b.left, bottom: b.bottom }
+      }
+      const thumbs = [...document.querySelectorAll('.hg-thumb')].map((el) => {
+        const b = el.getBoundingClientRect()
+        return { w: b.width, h: b.height, top: b.top, left: b.left }
+      })
+      const cs = (sel: string, prop: string) => {
+        const el = document.querySelector(sel) as HTMLElement | null
+        return el ? getComputedStyle(el).getPropertyValue(prop) : ''
+      }
+      const rail = document.querySelector('.hg-rail') as HTMLElement
+      return {
+        thumbs,
+        headH: rect('.hg-head').h,
+        hintDisplay: cs('.hg-hint', 'display'),
+        counterInRail: !!document.querySelector('.hg-rail .hg-counter'),
+        counterInStage: !!document.querySelector('.hg-stage .hg-counter'),
+        railTop: rail.getBoundingClientRect().top,
+        frameBottom: (document.querySelector('.hg-frame') as HTMLElement).getBoundingClientRect().bottom,
+        sameThumbRow: Math.abs(thumbs[0]!.top - thumbs[1]!.top) < 1,
+        secondThumbRightOfFirst: thumbs[1]!.left > thumbs[0]!.left,
+        arrowW: rect('.hg-stage-prev').w,
+        delW: rect('[data-gallery-del="0"]').w,
+      }
+    })
+    expect(styles.thumbs).toHaveLength(2)
+    expect(styles.thumbs[0]!.w).toBe(c.thumbsW)
+    expect(styles.thumbs[0]!.h).toBe(c.thumbsH)
+    expect(styles.headH, '标题合并一行（药名 / 张数 / 上传不换行）').toBeLessThan(42)
+    expect(styles.railTop >= styles.frameBottom - 1, '上下布局时信息栏在媒体框下方；桌面与框并排').toBe(c.stacked)
+    expect(styles.sameThumbRow).toBe(true)
+    expect(styles.secondThumbRightOfFirst).toBe(true)
+    expect(styles.counterInRail).toBe(c.counterInRail)
+    expect(styles.counterInStage).toBe(c.counterInStage)
+    expect(styles.hintDisplay).toBe(c.hintDisplay)
+    expect(styles.arrowW).toBe(40)
+    expect(styles.delW).toBeGreaterThanOrEqual(28)
+
+    // 保存按钮在视口内可点（768 / 390 重点验收）
+    const save = (await page.locator('.save-area > .save-btn').boundingBox())!
+    expect(save.x).toBeGreaterThanOrEqual(0)
+    expect(save.x + save.width).toBeLessThanOrEqual(c.width)
+    await expect(page.locator('.save-area > .save-btn')).toBeEnabled()
+  })
+}
+
+test('新需求 · 390×844 首屏：图区 / 图注可见，首盘不被底部把手遮挡', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await mockApi(page)
+  await page.goto(PAGE_PATH)
+  const picker = page.locator('.herb-picker input')
+  await picker.fill('黄耆')
+  await picker.press('Tab')
+  await expect(page.locator('.hg-thumb')).toHaveCount(2)
+  await expect(page.locator('.hg-frame')).toHaveAttribute('data-gallery-ratio', '1.5000')
+
+  const frame = (await page.locator('.hg-frame').boundingBox())!
+  expect(frame.y).toBeGreaterThanOrEqual(0)
+  expect(frame.y + frame.height).toBeLessThanOrEqual(844)
+  const caption = (await page.locator('.hg-cap-edit').boundingBox())!
+  expect(caption.y).toBeGreaterThan(0)
+  expect(caption.y + caption.height).toBeLessThan(844)
+
+  const handle = (await page.locator('.handle--mobile').boundingBox())!
+  const qiCard = (await page.locator('.card--small').first().boundingBox())!
+  expect(qiCard.y + qiCard.height, '首盘不应被底部把手遮挡').toBeLessThanOrEqual(handle.y + 1)
 })

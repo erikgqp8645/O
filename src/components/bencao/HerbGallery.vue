@@ -3,15 +3,21 @@
  * 本草 · 药材图展示框（大图轮播 + 缩略图条）
  *
  * ════════════════════════════════════════════════════════════════════
- *  · 大图舞台：展示当前激活图（深色底 contain 居中），点击打开放大层
- *    （Teleport 到 body；← → 切换、Esc / 遮罩关闭、打开时锁 body 滚动）；
- *    舞台上带上一张 / 下一张与「i / n」计数。
+ *  · 版式：内容居中限宽 1040px；桌面 ≥900px 左媒体框 + 右信息栏 232px
+ *    （计数、图注/唯一输入框、2 列缩略图竖列）；≤899px 上下布局，
+ *    缩略图改底部横条可滑动。
+ *  · 媒体框：高 clamp(260px,36vh,380px)（≤899px clamp(200px,32vh,280px)，
+ *    ≤520px min(62vw,250px)），宽 = 高 × 原图比例、上限 720px；
+ *    图片 onload 后用 naturalWidth/Height 写 --hg-ar（未加载 / jsdom 按 4:3 兜底），
+ *    框随图比例，基本消除两侧死黑；仅媒体框保留 1px 紫边 + 12px 圆角。
+ *  · 大图舞台：展示当前激活图，点击打开放大层（Teleport 到 body；← → 切换、
+ *    Esc / 遮罩关闭、打开时锁 body 滚动）；舞台上带上一张 / 下一张与「i / n」计数。
  *  · 自动轮动：同组多图时每 4.5s 循环切下一张；鼠标悬停在舞台 / 焦点在舞台内、
  *    放大层打开、或系统 prefers-reduced-motion: reduce 时暂停；
- *    手动切图（上一张 / 下一张 / 缩略图）后重置计时；单张不轮动。
- *  · 图注：大图下方只保留一份（editable 时为当前图输入框，清空允许并 emit ''；
- *    空图注用文件名 / 占位兜底），缩略图上不再重复图注。
- *  · 缩略图条：点缩略图把该张设为当前大图；editable 时每张带删除按钮
+ *    手动切图后重置计时；单张不轮动；卸载清理定时器。
+ *  · 图注：只保留一份（editable 时为当前图输入框，单行截断 60 字，聚焦显下划线，
+ *    清空允许并 emit ''；空图注用文件名 / 占位兜底），缩略图不再重复图注。
+ *  · 缩略图：点缩略图把该张设为当前大图；editable 时每张带删除按钮
  *    （emit remove(gi, ii)，删除后激活索引收敛到合法范围）。
  *
  *  数据来自 `@/data/bencao/images` 的 `HERB_IMAGE_GROUPS`（按药分组）；
@@ -35,6 +41,8 @@ function assetUrl(src: string): string {
 
 /** 自动轮动间隔（毫秒）：约 4–5 秒 */
 const ROTATE_MS = 4500
+/** 未加载 / jsdom 无 naturalWidth 时的兜底比例（4:3） */
+const FALLBACK_AR = 4 / 3
 
 const props = withDefaults(
   defineProps<{
@@ -117,6 +125,38 @@ const displayGroups = computed<DisplayGroup[]>(() =>
   }),
 )
 
+/** 单组时把药名 / 张数合并进顶部标题行 */
+const singleGroup = computed(() => displayGroups.value.length === 1)
+
+/** 计数「01/05」 */
+const pad2 = (n: number) => String(n).padStart(2, '0')
+function counterText(d: DisplayGroup): string {
+  return `${pad2(d.active + 1)}/${pad2(d.group.images.length)}`
+}
+
+/* ── 图片比例：onload 后读 naturalWidth/Height 写入 --hg-ar ─────── */
+
+const ratios = ref<Record<string, number>>({})
+
+function ratioOf(src: string): number {
+  const r = ratios.value[src]
+  return r && Number.isFinite(r) && r > 0 ? r : FALLBACK_AR
+}
+
+function frameStyle(src: string): Record<string, string> {
+  return { '--hg-ar': String(ratioOf(src)) }
+}
+
+function onImgLoad(src: string, e: Event) {
+  const img = e.target as HTMLImageElement | null
+  if (!img) return
+  const w = img.naturalWidth
+  const h = img.naturalHeight
+  if (w > 0 && h > 0 && (!ratios.value[src] || Math.abs(ratios.value[src] - w / h) > 1e-4)) {
+    ratios.value = { ...ratios.value, [src]: w / h }
+  }
+}
+
 /** 放大层状态：哪一组第几张；null = 关闭 */
 const view = ref<{ g: number; i: number } | null>(null)
 
@@ -182,6 +222,8 @@ watch(
 
 /** 系统「减少动态效果」：开启时不自动轮动 */
 const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)')
+/** 窄屏（≤899px，上下布局）：计数胶囊叠在媒体框左上角，否则放桌面右信息栏 */
+const isStacked = useMediaQuery('(max-width: 899px)')
 const stageHovered = ref(false)
 const stageFocused = ref(false)
 
@@ -295,7 +337,19 @@ onBeforeUnmount(() => {
 <template>
   <section v-if="show" class="herb-gallery" aria-labelledby="herb-gallery-title">
     <header class="hg-head">
-      <h2 id="herb-gallery-title"><b>图</b><span>药材图</span></h2>
+      <div class="hg-title-group">
+        <h2 id="herb-gallery-title"><b>图</b><span>药材图</span></h2>
+        <template v-if="singleGroup && displayGroups[0]">
+          <span class="hg-sep" aria-hidden="true">·</span>
+          <h3 class="hg-name">
+            {{ displayGroups[0]!.group.name }}
+            <em v-if="displayGroups[0]!.group.sourceName && displayGroups[0]!.group.sourceName !== displayGroups[0]!.group.name">
+              底本作「{{ displayGroups[0]!.group.sourceName }}」
+            </em>
+            <span class="hg-count">{{ displayGroups[0]!.group.images.length }} 张</span>
+          </h3>
+        </template>
+      </div>
       <p class="hg-hint">点大图放大 · 点缩略图切换 · 自动轮播</p>
       <template v-if="editable">
         <input ref="fileInput" class="hg-file" type="file" accept="image/*" multiple aria-label="选择要上传的图片" @change="onFilesChosen" />
@@ -304,101 +358,118 @@ onBeforeUnmount(() => {
     </header>
 
     <div v-for="d in displayGroups" :key="d.group.slug" class="hg-group">
-      <h3 class="hg-name">
+      <h3 v-if="!singleGroup" class="hg-name">
         {{ d.group.name }}
         <em v-if="d.group.sourceName && d.group.sourceName !== d.group.name">底本作「{{ d.group.sourceName }}」</em>
         <span class="hg-count">{{ d.group.images.length }} 张</span>
       </h3>
 
       <template v-if="d.img">
-        <!-- 大图舞台：点击打开放大层；悬停 / 焦点在内暂停自动轮动 -->
-        <div
-          class="hg-stage"
-          @mouseenter="stageHovered = true"
-          @mouseleave="stageHovered = false"
-          @focusin="stageFocused = true"
-          @focusout="onStageFocusOut"
-        >
-          <button
-            type="button"
-            class="hg-main"
-            :aria-label="`放大查看：${shownCaption(d.img)}`"
-            :data-gallery-active="d.img.src"
-            @click="openAt(d.gi, d.active)"
+        <div class="hg-body">
+          <!-- 左：媒体框（宽 = 高 × 原图比例，上限 720px；悬停 / 焦点在内暂停轮动） -->
+          <div
+            class="hg-stage"
+            @mouseenter="stageHovered = true"
+            @mouseleave="stageHovered = false"
+            @focusin="stageFocused = true"
+            @focusout="onStageFocusOut"
           >
-            <img :src="assetUrl(d.img.src)" :alt="d.img.alt" />
-          </button>
-          <button
-            v-if="d.group.images.length > 1"
-            type="button"
-            class="hg-stage-nav hg-stage-prev"
-            aria-label="上一张"
-            @click="stepActive(d.gi, -1)"
-          >
-            ‹
-          </button>
-          <button
-            v-if="d.group.images.length > 1"
-            type="button"
-            class="hg-stage-nav hg-stage-next"
-            aria-label="下一张"
-            @click="stepActive(d.gi, 1)"
-          >
-            ›
-          </button>
-          <span class="hg-counter">{{ d.active + 1 }} / {{ d.group.images.length }}</span>
-        </div>
-
-        <!-- 当前图图注：只保留这一份（editable 时是输入框，清空允许并兜底文件名） -->
-        <div class="hg-caption">
-          <template v-if="editable">
-            <label class="sr-only" :for="`hg-cap-${d.group.slug}`">改图注（当前：{{ shownCaption(d.img) }}）</label>
-            <input
-              :id="`hg-cap-${d.group.slug}`"
-              class="hg-cap-edit"
-              :value="d.img.caption"
-              :aria-label="`改图注（当前：${d.img.caption || '空'}）`"
-              :placeholder="d.img.fallbackCaption || '图注（可留空）'"
-              maxlength="60"
-              @change="commitCaption(d.gi, d.active, $event)"
-              @keyup.enter="($event.target as HTMLInputElement).blur()"
-            />
-          </template>
-          <span v-else class="hg-cap">{{ shownCaption(d.img) }}</span>
-        </div>
-
-        <!-- 缩略图条：点选切换当前大图；editable 时右上角可删除 -->
-        <ul class="hg-strip">
-          <li
-            v-for="(img, ii) in d.group.images"
-            :key="img.src"
-            class="hg-strip-item"
-            :class="{ 'is-active': ii === d.active }"
-          >
-            <button
-              type="button"
-              class="hg-thumb"
-              :class="{ 'is-active': ii === d.active }"
-              :aria-label="`设为当前大图：${shownCaption(img)}`"
-              :aria-pressed="ii === d.active ? 'true' : 'false'"
-              :data-gallery-src="img.src"
-              :data-gallery-active-thumb="ii === d.active ? 'true' : undefined"
-              @click="setActiveIndex(d.gi, ii)"
+            <div
+              class="hg-frame"
+              :style="frameStyle(d.img.src)"
+              :data-gallery-ratio="ratioOf(d.img.src).toFixed(4)"
             >
-              <img :src="assetUrl(img.src)" :alt="img.alt" loading="lazy" decoding="async" />
-            </button>
-            <button
-              v-if="editable"
-              type="button"
-              class="hg-del"
-              :aria-label="`删除图片：${shownCaption(img)}`"
-              :data-gallery-del="ii"
-              @click.stop="onRemove(d.gi, ii)"
-            >
-              ×
-            </button>
-          </li>
-        </ul>
+              <span v-if="isStacked" class="hg-counter hg-counter--overlay">{{ counterText(d) }}</span>
+              <button
+                type="button"
+                class="hg-main"
+                :aria-label="`放大查看：${shownCaption(d.img)}`"
+                :data-gallery-active="d.img.src"
+                @click="openAt(d.gi, d.active)"
+              >
+                <img :src="assetUrl(d.img.src)" :alt="d.img.alt" @load="onImgLoad(d.img.src, $event)" />
+              </button>
+              <button
+                v-if="d.group.images.length > 1"
+                type="button"
+                class="hg-stage-nav hg-stage-prev"
+                aria-label="上一张"
+                @click="stepActive(d.gi, -1)"
+              >
+                ‹
+              </button>
+              <button
+                v-if="d.group.images.length > 1"
+                type="button"
+                class="hg-stage-nav hg-stage-next"
+                aria-label="下一张"
+                @click="stepActive(d.gi, 1)"
+              >
+                ›
+              </button>
+            </div>
+          </div>
+
+          <!-- 右（窄屏为下方）：信息栏 = 计数 + 当前图图注 / 唯一输入框 + 缩略图竖列 -->
+          <aside class="hg-rail">
+            <span v-if="!isStacked" class="hg-counter">{{ counterText(d) }}</span>
+
+            <div class="hg-caption">
+              <template v-if="editable">
+                <label class="sr-only" :for="`hg-cap-${d.group.slug}`">改图注（当前：{{ shownCaption(d.img) }}）</label>
+                <input
+                  :id="`hg-cap-${d.group.slug}`"
+                  class="hg-cap-edit"
+                  :value="d.img.caption"
+                  :aria-label="`改图注（当前：${d.img.caption || '空'}）`"
+                  :placeholder="d.img.fallbackCaption || '图注（可留空）'"
+                  maxlength="60"
+                  @change="commitCaption(d.gi, d.active, $event)"
+                  @keyup.enter="($event.target as HTMLInputElement).blur()"
+                />
+              </template>
+              <span v-else class="hg-cap" :title="shownCaption(d.img)">{{ shownCaption(d.img) }}</span>
+            </div>
+
+            <ul class="hg-strip">
+              <li
+                v-for="(img, ii) in d.group.images"
+                :key="img.src"
+                class="hg-strip-item"
+                :class="{ 'is-active': ii === d.active }"
+              >
+                <button
+                  type="button"
+                  class="hg-thumb"
+                  :class="{ 'is-active': ii === d.active }"
+                  :aria-label="`设为当前大图：${shownCaption(img)}`"
+                  :aria-pressed="ii === d.active ? 'true' : 'false'"
+                  :data-gallery-src="img.src"
+                  :data-gallery-active-thumb="ii === d.active ? 'true' : undefined"
+                  @click="setActiveIndex(d.gi, ii)"
+                >
+                  <img
+                    :src="assetUrl(img.src)"
+                    :alt="img.alt"
+                    loading="lazy"
+                    decoding="async"
+                    @load="onImgLoad(img.src, $event)"
+                  />
+                </button>
+                <button
+                  v-if="editable"
+                  type="button"
+                  class="hg-del"
+                  :aria-label="`删除图片：${shownCaption(img)}`"
+                  :data-gallery-del="ii"
+                  @click.stop="onRemove(d.gi, ii)"
+                >
+                  ×
+                </button>
+              </li>
+            </ul>
+          </aside>
+        </div>
       </template>
       <p v-else-if="editable" class="hg-empty">暂无图片 · 点右上「上传图片」添加（单张 ≤ 10MB）</p>
     </div>
@@ -450,8 +521,13 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   gap: 10px;
+  width: min(1040px, calc(100vw - 48px));
+  max-width: 100%;
+  margin: 0 auto;
   min-width: 0;
-  padding: 10px 0 0;
+  padding: 0;
+  --hg-line: rgba(200, 162, 232, 0.15);
+  --hg-radius: 12px;
 }
 
 .hg-file {
@@ -461,24 +537,39 @@ onBeforeUnmount(() => {
 .hg-upload {
   margin-left: auto;
   flex: 0 0 auto;
-  padding: 5px 14px;
-  border: 1px solid rgba(201, 163, 85, 0.5);
-  border-radius: 6px;
-  background: rgba(201, 163, 85, 0.1);
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid rgba(201, 163, 85, 0.32);
+  border-radius: 8px;
+  background: transparent;
   color: var(--ysg-gold-200, #efd9a6);
-  font: 12px/1.4 var(--ysg-font-sans, 'PingFang SC', sans-serif);
+  font: 12px/1 var(--ysg-font-sans, 'PingFang SC', sans-serif);
   cursor: pointer;
+  transition:
+    border-color 0.15s,
+    background 0.15s;
 }
 
-.hg-upload:hover {
+.hg-upload:hover,
+.hg-upload:focus-visible {
   border-color: var(--ysg-gold-300, #e5c987);
+  background: rgba(201, 163, 85, 0.08);
+  outline: none;
 }
 
 .hg-head {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 4px 14px;
+  gap: 4px 12px;
+  min-width: 0;
+}
+
+.hg-title-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 8px;
   min-width: 0;
 }
 
@@ -486,29 +577,35 @@ onBeforeUnmount(() => {
   margin: 0;
   display: flex;
   align-items: baseline;
-  gap: 9px;
+  gap: 8px;
   font-family: var(--ysg-font-serif, 'Songti SC', serif);
   font-weight: 600;
   white-space: nowrap;
 }
 
 .hg-head h2 b {
-  font-size: 26px;
+  font-size: 22px;
   line-height: 1;
   color: var(--ysg-brand-glow, #c8a2e8);
 }
 
 .hg-head h2 span {
-  font-size: 15px;
+  font-size: 13px;
   color: var(--ysg-gold-400, #d7b872);
-  letter-spacing: 0.1em;
+  letter-spacing: 0.12em;
+}
+
+.hg-sep {
+  color: #6f5d93;
+  font-size: 13px;
+  line-height: 1;
 }
 
 .hg-hint {
   margin: 0;
   min-width: 0;
-  font-size: 12.5px;
-  color: var(--ysg-purple-200, #a48bcf);
+  font-size: 12px;
+  color: #9a8ab5;
 }
 
 .hg-group {
@@ -523,10 +620,10 @@ onBeforeUnmount(() => {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 4px 10px;
+  gap: 0 8px;
   font: 600 15px/1.2 var(--ysg-font-serif, 'Songti SC', serif);
   color: #efd9a6;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.06em;
 }
 
 .hg-name em {
@@ -534,37 +631,58 @@ onBeforeUnmount(() => {
   font-size: 12px;
   font-weight: 400;
   color: #8f7bb8;
+  letter-spacing: 0;
 }
 
 .hg-count {
   font-size: 12px;
   font-weight: 400;
-  color: #7f6fa8;
+  color: #9a8ab5;
+  letter-spacing: 0;
 }
 
-/* ── 大图舞台 ── */
+/* ── 桌面：左媒体框 + 右信息栏 232px ── */
+.hg-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 232px;
+  gap: 16px;
+  align-items: center;
+  min-width: 0;
+}
+
 .hg-stage {
   position: relative;
-  width: 100%;
-  height: clamp(180px, 24vh, 260px);
-  min-width: 0;
   display: flex;
   align-items: center;
   justify-content: center;
-  overflow: hidden;
-  border: 1px solid rgba(200, 162, 232, 0.22);
-  border-radius: 10px;
-  background: #07040f;
+  min-width: 0;
+}
+
+.hg-frame {
+  position: relative;
+  box-sizing: border-box;
+  --hg-h: clamp(260px, 36vh, 380px);
+  width: min(100%, 720px, calc(var(--hg-h) * var(--hg-ar, 1.3333)));
+  aspect-ratio: var(--hg-ar, 4 / 3);
+  height: auto;
+  max-width: 100%;
+  border: 1px solid var(--hg-line);
+  border-radius: var(--hg-radius);
+  background: #0d0a13;
 }
 
 .hg-main {
+  position: absolute;
+  inset: 0;
   display: block;
   width: 100%;
   height: 100%;
   padding: 0;
   border: 0;
-  background: transparent;
+  border-radius: calc(var(--hg-radius) - 1px);
+  background: #0d0a13;
   cursor: zoom-in;
+  overflow: hidden;
 }
 
 .hg-main img {
@@ -572,6 +690,7 @@ onBeforeUnmount(() => {
   width: 100%;
   height: 100%;
   object-fit: contain;
+  background: #0d0a13;
 }
 
 .hg-main:hover img,
@@ -584,6 +703,7 @@ onBeforeUnmount(() => {
   outline-offset: -2px;
 }
 
+/* 箭头叠框内左右 8px：40px 圆钮，桌面可点 ≥36px，窄屏不出界 */
 .hg-stage-nav {
   position: absolute;
   top: 50%;
@@ -592,15 +712,16 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 34px;
-  height: 34px;
+  width: 40px;
+  height: 40px;
   padding: 0;
-  border: 1px solid rgba(200, 162, 232, 0.4);
+  border: 1px solid rgba(200, 162, 232, 0.28);
   border-radius: 50%;
-  background: rgba(20, 12, 36, 0.78);
+  background: rgba(13, 10, 19, 0.72);
   color: #efd9a6;
   font: 22px/1 var(--ysg-font-sans, 'PingFang SC', sans-serif);
   cursor: pointer;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
 }
 
 .hg-stage-nav:hover,
@@ -610,57 +731,91 @@ onBeforeUnmount(() => {
 }
 
 .hg-stage-prev {
-  left: 10px;
+  left: 8px;
 }
 
 .hg-stage-next {
-  right: 10px;
+  right: 8px;
 }
 
+/* 计数胶囊 11px：桌面在信息栏顶部，窄屏叠媒体框左上角 */
 .hg-counter {
-  position: absolute;
-  right: 10px;
-  bottom: 8px;
-  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
   padding: 2px 8px;
-  border-radius: 10px;
+  border-radius: 999px;
   background: rgba(5, 3, 7, 0.72);
+  border: 1px solid var(--hg-line);
   color: #efd9a6;
-  font-size: 12px;
+  font-size: 11px;
   line-height: 1.4;
+  letter-spacing: 0.04em;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
   pointer-events: none;
 }
 
-/* ── 当前图图注（只保留一份） ── */
+.hg-counter--overlay {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 2;
+}
+
+/* ── 右信息栏：计数 / 图注 / 2 列缩略图竖列 ── */
+.hg-rail {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 232px;
+  min-width: 0;
+}
+
 .hg-caption {
   display: flex;
   align-items: center;
   min-width: 0;
-  min-height: 28px;
+  min-height: 30px;
 }
 
 .hg-cap {
-  font-size: 12.5px;
+  display: block;
+  width: 100%;
+  font-size: 13px;
   line-height: 1.5;
-  color: #c8b3e0;
-  overflow-wrap: anywhere;
+  color: #d6c8ea;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
+/* 去独立边框：单行截断，聚焦显金色下划线 */
 .hg-cap-edit {
   display: block;
   width: 100%;
   box-sizing: border-box;
-  padding: 4px 8px;
-  border: 1px solid rgba(200, 162, 232, 0.25);
-  border-radius: 6px;
-  background: rgba(5, 3, 7, 0.6);
+  padding: 4px 0;
+  border: 0;
+  border-bottom: 1px solid transparent;
+  border-radius: 0;
+  background: transparent;
   color: var(--ysg-paper-200, #f5efe0);
-  font: 12px/1.5 var(--ysg-font-sans, 'PingFang SC', sans-serif);
+  font: 13px/1.5 var(--ysg-font-sans, 'PingFang SC', sans-serif);
+  text-overflow: ellipsis;
+}
+
+.hg-cap-edit:hover {
+  border-bottom-color: rgba(200, 162, 232, 0.2);
+}
+
+.hg-cap-edit:focus {
+  outline: none;
+  border-bottom-color: var(--ysg-gold-300, #e5c987);
 }
 
 .hg-cap-edit::placeholder {
-  color: #7f6fa8;
+  color: #8f7bb8;
 }
 
 .sr-only {
@@ -672,37 +827,45 @@ onBeforeUnmount(() => {
   white-space: nowrap;
 }
 
-/* ── 缩略图条 ── */
+/* ── 缩略图：桌面 2 列竖列 96×68，最多 6 张可见，多余栏内滚动 ── */
 .hg-strip {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(2, 96px);
+  grid-auto-rows: 68px;
   gap: 8px;
+  align-content: start;
   margin: 0;
-  padding: 0 0 4px;
+  padding: 0 2px 2px 0;
   min-width: 0;
   max-width: 100%;
+  max-height: 220px;
   list-style: none;
-  overflow-x: auto;
+  overflow-y: auto;
+  overflow-x: hidden;
   scrollbar-width: thin;
 }
 
 .hg-strip-item {
   position: relative;
-  flex: 0 0 auto;
+  min-width: 0;
 }
 
 .hg-del {
   position: absolute;
-  top: 3px;
-  right: 3px;
+  top: 2px;
+  right: 2px;
   z-index: 2;
-  width: 20px;
-  height: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
   padding: 0;
-  border: 1px solid rgba(229, 160, 160, 0.6);
+  border: 1px solid rgba(229, 160, 160, 0.55);
   border-radius: 50%;
-  background: rgba(5, 3, 7, 0.8);
+  background: rgba(5, 3, 7, 0.82);
   color: #e5a0a0;
-  font: 13px/1 var(--ysg-font-sans, sans-serif);
+  font: 14px/1 var(--ysg-font-sans, sans-serif);
   cursor: pointer;
 }
 
@@ -712,19 +875,18 @@ onBeforeUnmount(() => {
 
 .hg-thumb {
   display: block;
-  width: 104px;
-  height: 72px;
+  width: 96px;
+  height: 68px;
   padding: 0;
-  border: 1px solid rgba(200, 162, 232, 0.24);
-  border-radius: 6px;
-  background: #07040f;
+  border: 1px solid rgba(200, 162, 232, 0.14);
+  border-radius: 8px;
+  background: #0d0a13;
   cursor: pointer;
   overflow: hidden;
   opacity: 0.72;
   transition:
     border-color 0.15s,
-    opacity 0.15s,
-    transform 0.15s;
+    opacity 0.15s;
 }
 
 .hg-thumb img {
@@ -750,7 +912,7 @@ onBeforeUnmount(() => {
 .hg-empty {
   margin: 0;
   font-size: 12.5px;
-  color: #7f6fa8;
+  color: #9a8ab5;
 }
 
 /* ── 放大层 ── */
@@ -829,9 +991,69 @@ onBeforeUnmount(() => {
   outline: none;
 }
 
-@media (max-width: 900px) {
+/* 触屏：给删除 / 箭头按钮等效 44px 热区 */
+@media (pointer: coarse) {
+  .hg-del::after {
+    content: '';
+    position: absolute;
+    inset: -8px;
+    border-radius: 50%;
+  }
+
+  .hg-stage-nav::after {
+    content: '';
+    position: absolute;
+    inset: -4px;
+    border-radius: 50%;
+  }
+}
+
+/* ── 窄屏 / 平板：上下布局 ── */
+@media (max-width: 899px) {
+  .herb-gallery {
+    gap: 6px;
+  }
+
+  .hg-body {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+    align-items: stretch;
+  }
+
   .hg-stage {
-    height: clamp(160px, 32vw, 240px);
+    width: 100%;
+  }
+
+  .hg-frame {
+    --hg-h: clamp(200px, 32vh, 280px);
+  }
+
+  .hg-rail {
+    width: 100%;
+    gap: 6px;
+  }
+
+  .hg-caption {
+    min-height: 26px;
+  }
+
+  .hg-strip {
+    display: flex;
+    gap: 8px;
+    max-height: none;
+    padding: 0 0 2px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+  }
+
+  .hg-strip::-webkit-scrollbar {
+    display: none;
+  }
+
+  .hg-thumb {
+    width: 80px;
+    height: 56px;
   }
 
   .hg-lightbox {
@@ -858,14 +1080,40 @@ onBeforeUnmount(() => {
   }
 }
 
-@media (max-width: 768px) {
-  .hg-stage {
-    height: clamp(150px, 46vw, 230px);
+/* 手机：390 框高 min(62vw,250px)，缩略图 64×48 横滑；容器宽 = 视口 - 24 */
+@media (max-width: 520px) {
+  .herb-gallery {
+    width: min(1040px, calc(100vw - 24px));
+  }
+
+  .hg-frame {
+    --hg-h: min(62vw, 250px);
+  }
+
+  .hg-strip {
+    gap: 6px;
   }
 
   .hg-thumb {
-    width: 86px;
-    height: 60px;
+    width: 64px;
+    height: 48px;
+  }
+
+  .hg-del {
+    top: 0;
+    right: 0;
+  }
+}
+
+/* 提示文字 ≤768 隐藏，标题行保持紧凑 */
+@media (max-width: 768px) {
+  .hg-hint {
+    display: none;
+  }
+
+  .hg-upload {
+    height: 28px;
+    padding: 0 10px;
   }
 }
 </style>

@@ -95,7 +95,7 @@ describe('编辑器 · 选药回填', () => {
       '/api/herbs/%E9%BB%84%E8%80%86/images/0',
     )
     expect(w.get('.hg-main').attributes('data-gallery-active')).toBe('/api/herbs/%E9%BB%84%E8%80%86/images/0')
-    expect(w.get('.hg-counter').text()).toBe('1 / 2')
+    expect(w.get('.hg-counter').text()).toBe('01/02')
   })
 
   it('图目录里的药在图组标题里显示', async () => {
@@ -195,7 +195,7 @@ describe('编辑器 · 图片', () => {
     expect(w.get('.hg-main').attributes('data-gallery-active')).toBe(
       '/api/herbs/%E9%BB%84%E8%80%86/images/0?v=1',
     )
-    expect(w.get('.hg-counter').text()).toBe('1 / 1')
+    expect(w.get('.hg-counter').text()).toBe('01/01')
   })
 
   it('上传走 multipart POST', async () => {
